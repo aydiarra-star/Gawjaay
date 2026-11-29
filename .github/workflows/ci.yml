@@ -32,6 +32,9 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --include=dev --no-audit --no-fund
 
+      - name: Validate Neon backup function syntax
+        run: node --check infra/neon/dailybackup/index.mjs
+
       - name: Generate Prisma client for CI
         run: npm run db:generate -w @gawjaay/api
 
