@@ -10,7 +10,7 @@ export interface RegisterInput {
   password: string;
   fullName: string;
   phone?: string;
-  accountType: 'BUSINESS' | 'INDIVIDUAL';
+  accountType: 'BUSINESS';
   organizationName?: string;
   storeName?: string;
   region?: string;
@@ -51,21 +51,6 @@ export async function register(input: RegisterInput) {
     const user = await tx.user.create({
       data: { email, passwordHash, fullName: input.fullName.trim(), phone: input.phone ?? null },
     });
-
-    if (input.accountType === 'INDIVIDUAL') {
-      const seller = await tx.sellerProfile.create({
-        data: {
-          userId: user.id,
-          sellerType: 'INDIVIDUAL',
-          status: 'ACTIVE',
-          displayName: input.fullName.trim(),
-          phone: input.phone ?? null,
-          city: input.city ?? null,
-          region: input.region ?? null,
-        },
-      });
-      return { user, organization: null, store: null, seller };
-    }
 
     if (!input.organizationName || !input.storeName) {
       throw AppError.badRequest('Le nom de l’entreprise et de la boutique sont requis pour un compte boutique.');
