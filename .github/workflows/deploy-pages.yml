@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 15
     env:
       NODE_ENV: production
-      VITE_BASE_PATH: /GawJaay/
+      VITE_BASE_PATH: /Gawjaay/
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -90,4 +90,4 @@ jobs:
           git commit -m "deploy(web): publish main"
           git push origin HEAD:gh-pages
 
-# GitHub Pages project paths are case-sensitive: keep this aligned with the repository name.
+# GitHub Pages project paths are case-sensitive: match the exact repository name Gawjaay.
