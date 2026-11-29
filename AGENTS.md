@@ -48,9 +48,10 @@ npm run test:e2e             # Playwright (desktop + mobile) — nécessite un b
 - Les profils vendeurs restent déclaratifs, sans vérification officielle.
 - Ne jamais activer une offre payante, déplacer la région ou remplacer la base sans accord explicite du propriétaire.
 
-## Inscription (boutique de quartier uniquement)
-- GawJaay est exclusivement réservé aux commerçants disposant d'une boutique de quartier. L'inscription crée un compte → organisation → première boutique → dashboard. Les comptes particuliers, vendeurs ambulants et profils sans boutique sont refusés côté API, pas seulement masqués dans l'interface.
-- Les anciens profils `INDIVIDUAL` sont conservés pour l'historique mais ne peuvent plus publier d'annonces et ne sont plus exposés dans la marketplace publique.
+## Inscription (boutique de quartier + compte acheteur)
+- Le côté vendeur de GawJaay est exclusivement réservé aux commerçants disposant d'une boutique de quartier. `BUSINESS` crée un compte → organisation → première boutique → profil vendeur MERCHANT → dashboard.
+- `CUSTOMER` crée uniquement un compte acheteur (User + tokens), sans organisation, boutique, adhésion ni profil vendeur ; il peut consulter la marketplace et passer des commandes.
+- Les profils vendeurs historiques `INDIVIDUAL` sont conservés pour l'historique mais ne peuvent plus publier et ne sont plus exposés dans la marketplace publique. L'API refuse de créer de nouveaux profils `INDIVIDUAL`.
 - **Champs facultatifs vides = chaîne vide** (et non clé absente) : l'API les normalise en « non fourni » (`emptyToUndefined` dans `apps/api/src/routes/auth.routes.ts`) avant validation des champs facultatifs.
 - Messages d'erreur explicites : le serveur renvoie des messages français (`error.message` = messages du schéma zod, repli par code dans `apps/api/src/middleware/error.ts`) avec `details[]` (`path`, `message`) ; `RegisterPage` les affiche sous le champ concerné et surligne le champ (`aria-invalid`).
 - Confirmation de création : `navigate('/app' | '/seller', { state: { accountCreated: true } })` + composant `SignupSuccess` (monté dans `AppLayout` et `SellerHubPage`). Aucun message de réussite n'est affiché si le serveur n'a pas créé le compte.
