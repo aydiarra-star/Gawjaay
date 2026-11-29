@@ -201,6 +201,7 @@ describe('sauvegarde Neon PostgreSQL', () => {
     expect(neonBackup).toMatch(/target table .* is not empty/);
     expect(neonBackup).toMatch(/BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE/);
     expect(neonBackup).toMatch(/schedule trigger required/);
+    expect(neonBackup).toContain("url.pathname.startsWith('/restore/')");
   });
   it('déclare les dépendances requises de la fonction', () => {
     expect(neonBackupPackage.dependencies['@neon/functions']).toBeDefined();
