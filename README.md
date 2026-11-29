@@ -1,4 +1,4 @@
-# GawJaay — Vendre vite. Gérer mieux.
+# GawJaay — Vends vite, vends mieux.
 
 Plateforme SaaS **multi-tenant** de gestion commerciale pensée pour les commerçants du Sénégal :
 produits, stock, ventes (POS), clients, fournisseurs, achats, commandes en ligne, livraisons,
