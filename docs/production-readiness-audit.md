@@ -17,7 +17,8 @@ Commit déployé : `578c6a97930d31b799d59fbce59c2ac6993a33f0`
 | Capacité Neon Free | 1 GiB PostgreSQL par projet, 5 GB Object Storage, fonctions Neon incluses ; usage à surveiller. |
 | Base Render historique | `gawjaay-db`, PostgreSQL 16, Free, Oregon, expiration affichée au 29/12/2026 ; non utilisée après bascule Neon. À conserver temporairement comme secours jusqu'à la fin des vérifications. |
 | Prisma | 7 migrations appliquées avec succès sur Neon ; 33 tables, dont `_prisma_migrations`. |
-| Snapshot / restauration | Snapshot manuel `gawjaay-post-migrations-2026-11-29` créé ; restauré sur `gawjaay-restore-drill` ; 33 tables et 7 migrations vérifiées sur la branche restaurée. |\n| Sauvegarde quotidienne | Fonction Neon Node.js 24 déployée ; bucket privé `gawjaay-backups`, cron 02:15 UTC, rétention 14 fichiers / 3,5 GiB ; première sauvegarde de production vérifiée (834 octets). Déclencheur de restauration signé testé sur une branche isolée vide. |
+| Snapshot / restauration | Snapshot manuel `gawjaay-post-migrations-2026-11-29` créé ; restauré sur `gawjaay-restore-drill` ; 33 tables et 7 migrations vérifiées sur la branche restaurée. |
+| Sauvegarde quotidienne | Fonction Neon Node.js 24 déployée ; bucket privé `gawjaay-backups`, cron 02:15 UTC, rétention 14 fichiers / 3,5 GiB ; première sauvegarde de production vérifiée (834 octets). Déclencheur de restauration signé testé sur une branche isolée vide. |
 | Email | Interface et API Resend déployées ; envoi réel en attente de `RESEND_API_KEY` et `EMAIL_FROM` sur un domaine vérifié. |
 | Tests | PR #76 sauvegardes et PR #59 UX mobile fusionnées ; CI, Commerce, M5 et E2E desktop/mobile réussis. |
 
@@ -29,7 +30,8 @@ Commit déployé : `578c6a97930d31b799d59fbce59c2ac6993a33f0`
 - [x] Les trente-trois tables attendues ont été vérifiées.
 - [x] Snapshot manuel créé et restauration testée sur une branche isolée ; la structure et l'historique de migrations correspondent.
 - [x] URL directe Neon `DATABASE_URL_UNPOOLED` déclarée dans Prisma `directUrl` ; les logs Render confirment les migrations sur l'hôte direct sans `-pooler`.
-- [x] Sauvegarde quotidienne privée dans Neon Object Storage ; première sauvegarde de production vérifiée et restauration signée exercée sur une branche isolée.\n- [ ] Ajouter une copie chiffrée indépendante hors Neon et tester `pg_dump` / `pg_restore` : Object Storage et PITR restent dans le même fournisseur et ne protègent pas d'une perte de compte/projet Neon.
+- [x] Sauvegarde quotidienne privée dans Neon Object Storage ; première sauvegarde de production vérifiée et restauration signée exercée sur une branche isolée.
+- [ ] Ajouter une copie chiffrée indépendante hors Neon et tester `pg_dump` / `pg_restore` : Object Storage et PITR restent dans le même fournisseur et ne protègent pas d'une perte de compte/projet Neon.
 - [x] Smoke test public GitHub Actions exécuté après déploiement : bundle Pages, configuration API, `database.connected=true`, `database.schema=ok`, `database.mode=migrations`.
 
 Le plan Free est suffisant pour un pilote très léger et une démonstration ; il n'apporte ni SLA, ni garantie de disponibilité, ni sauvegarde hors fournisseur. La limite de 100 CU-heures et 1 GiB doit être surveillée. L'API Render est encore dans l'Oregon alors que Neon est à Frankfurt : mesurer la latence réelle depuis Dakar et Paris ; ne pas promettre une expérience temps réel avant cette mesure.
