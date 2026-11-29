@@ -5,6 +5,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { isTest } from '../config/env.js';
 import * as auth from '../services/auth.service.js';
 import { authenticate } from '../middleware/auth.js';
+import { AppError } from '../lib/errors.js';
 
 const router = Router();
 
@@ -95,7 +96,11 @@ const resetSchema = z.object({ token: z.string().min(10), password });
 const changeSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
 router.post('/register', asyncHandler(async (req, res) => {
-  const input = registerSchema.parse(req.body ?? {});
+  const body = req.body ?? {};
+  if (body.accountType && body.accountType !== 'BUSINESS') {
+    throw AppError.badRequest('GawJaay est réservé aux commerçants disposant d’une boutique de quartier.');
+  }
+  const input = registerSchema.parse(body);
   const result = await auth.register(input);
   setRefreshCookie(res, result.refreshToken);
   res.status(201).json(result);
