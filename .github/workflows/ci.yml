@@ -35,6 +35,21 @@ jobs:
       - name: Validate Neon backup function syntax
         run: node --check infra/neon/dailybackup/index.mjs
 
+      - name: Bundle Neon backup function for Neon runtime
+        working-directory: infra/neon/dailybackup
+        run: |
+          npm install --no-audit --no-fund
+          npm run bundle
+          cd dist && zip -q function.zip index.mjs
+
+      - name: Upload Neon function bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: gawjaay-neon-dailybackup
+          path: infra/neon/dailybackup/dist/function.zip
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Generate Prisma client for CI
         run: npm run db:generate -w @gawjaay/api
 
