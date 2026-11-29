@@ -24,7 +24,7 @@ export const PERMISSIONS = {
   settings: ['manage'],
   subscriptions: ['read', 'manage'],
   // Marketplace — profil vendeur et annonces (M2). Source opérationnelle du
-  // commerçant ; un vendeur INDIVIDUAL est contrôlé par ownership, pas par rôle.
+  // commerçant rattaché à une organisation ; les profils individuels sont historiques.
   sellers: ['read', 'create', 'update'],
   listings: ['read', 'create', 'update', 'delete'],
 } as const;
