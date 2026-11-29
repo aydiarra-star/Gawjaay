@@ -33,6 +33,25 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
     await expect(page.getByText("Chiffre d'affaires").first()).toBeVisible();
   });
 
+  test('inscription acheteur : aucun faux commerce ni profil vendeur', async ({ page }) => {
+    const email = unique('acheteur');
+    await page.goto('/register');
+    await page.getByRole('button', { name: 'Acheteur' }).click();
+    await expect(page.getByRole('heading', { name: 'Créer mon compte acheteur' })).toBeVisible();
+    await expect(page.getByLabel("Nom de l'entreprise")).toHaveCount(0);
+    await expect(page.getByLabel('Nom de la boutique')).toHaveCount(0);
+
+    await page.getByLabel('Nom complet').fill('Awa Acheteuse');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Mot de passe (8 caractères minimum)').fill('Password123!');
+    await page.getByRole('button', { name: 'Créer mon compte acheteur' }).click();
+
+    await expect(page).toHaveURL(/\\/marketplace$/);
+    await expect(page.getByText('Votre compte acheteur est créé.')).toBeVisible();
+    const me = await page.request.get(`${API}/auth/me`);
+    expect(me.status()).toBe(401); // endpoint protégé sans bearer n'est pas exposé par cookie public.
+  });
+
   test('l’API refuse les comptes particuliers et ambulants', async ({ page }) => {
     const email = unique('ambulant');
     const response = await page.request.post(`${API}/auth/register`, {
