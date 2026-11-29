@@ -34,6 +34,7 @@ const apiPackage = JSON.parse(read(apiRoot, 'package.json')) as {
 const appSource = read(apiRoot, 'src', 'app.ts');
 const renderYaml = read(repoRoot, 'render.yaml');
 const pagesWorkflow = read(repoRoot, '.github', 'workflows', 'deploy-pages.yml');
+const productionSmokeWorkflow = read(repoRoot, '.github', 'workflows', 'production-smoke.yml');
 
 describe('démarrage du conteneur (docker-entrypoint.sh)', () => {
   it('détermine le provider Prisma avant toute génération', () => {
@@ -92,6 +93,15 @@ describe('sonde Render et base serverless', () => {
   it('utilise une liveness sans SQL pour ne pas empêcher Neon de suspendre son compute', () => {
     expect(appSource).toMatch(/app\.get\('\/api\/v1\/health\/live'/);
     expect(renderYaml).toMatch(/healthCheckPath:\s*\/api\/v1\/health\/live/);
+  });
+});
+
+describe('contrôle externe de production', () => {
+  it('vérifie la publication Pages et l’état réel de PostgreSQL après le déploiement', () => {
+    expect(productionSmokeWorkflow).toMatch(/workflow_run:/);
+    expect(productionSmokeWorkflow).toMatch(/gawjaay-api\.onrender\.com\/api\/v1\/health/);
+    expect(productionSmokeWorkflow).toMatch(/database\?\.connected !== true/);
+    expect(productionSmokeWorkflow).toMatch(/database\?\.schema !== 'ok'/);
   });
 });
 
