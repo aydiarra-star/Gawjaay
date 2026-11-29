@@ -13,7 +13,7 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
 
     await page.goto('/register');
     await expect(page.getByRole('heading', { name: 'Créer ma boutique' })).toBeVisible();
-    await expect(page.getByText('GawJaay est exclusivement réservé aux commerçants disposant d’une boutique de quartier.')).toBeVisible();
+    await expect(page.getByText('GawJaay accueille les boutiques de quartier comme vendeurs. Les acheteurs peuvent créer un compte uniquement pour commander.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Bana-bana|ambulant/i })).toHaveCount(0);
 
     await page.getByLabel('Nom complet').fill('Moussa Diop');
@@ -63,7 +63,7 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
     });
     expect(response.status()).toBe(400);
     const body = await response.json();
-    expect(body.error.message).toContain('GawJaay est réservé aux commerçants');
+    expect(body.error.message).toContain('vendeurs ambulants');
     const login = await page.request.post(`${API}/auth/login`, { data: { email, password: 'Password123!' } });
     expect(login.status()).toBe(401);
   });
