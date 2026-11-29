@@ -35,6 +35,7 @@ const appSource = read(apiRoot, 'src', 'app.ts');
 const renderYaml = read(repoRoot, 'render.yaml');
 const pagesWorkflow = read(repoRoot, '.github', 'workflows', 'deploy-pages.yml');
 const productionSmokeWorkflow = read(repoRoot, '.github', 'workflows', 'production-smoke.yml');
+const backupWorkflow = read(repoRoot, '.github', 'workflows', 'backup-postgres.yml');
 
 describe('démarrage du conteneur (docker-entrypoint.sh)', () => {
   it('détermine le provider Prisma avant toute génération', () => {
@@ -93,6 +94,18 @@ describe('sonde Render et base serverless', () => {
   it('utilise une liveness sans SQL pour ne pas empêcher Neon de suspendre son compute', () => {
     expect(appSource).toMatch(/app\.get\('\/api\/v1\/health\/live'/);
     expect(renderYaml).toMatch(/healthCheckPath:\s*\/api\/v1\/health\/live/);
+  });
+});
+
+describe('sauvegarde PostgreSQL chiffrée', () => {
+  it('utilise OIDC GitHub, conserve un artefact chiffré et restaure sur PostgreSQL 16', () => {
+    expect(backupWorkflow).toMatch(/id-token:\s*write/);
+    expect(backupWorkflow).toMatch(/gawjaay-backup/);
+    expect(backupWorkflow).toMatch(/actions\/upload-artifact@v4/);
+    expect(backupWorkflow).toMatch(/retention-days: 90/);
+    expect(backupWorkflow).toMatch(/pg_restore/);
+    expect(backupWorkflow).toMatch(/gh release upload/);
+    expect(read(repoRoot, 'render.yaml')).toMatch(/key: BACKUP_RSA_PRIVATE_KEY/);
   });
 });
 
