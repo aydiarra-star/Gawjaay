@@ -98,10 +98,7 @@ test.describe('marketplace M4 — parcours acheteur', () => {
         email: buyerEmail,
         password: 'Password123!',
         fullName: 'Acheteur M4',
-        organizationName: `Org Acheteur ${unique}`,
-        storeName: `Store Acheteur ${unique}`,
-        region: 'Dakar',
-        city: 'Dakar',
+        accountType: 'CUSTOMER',
       },
     });
     expect(reg.ok()).toBeTruthy();
