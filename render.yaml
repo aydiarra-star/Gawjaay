@@ -46,6 +46,9 @@ services:
         sync: false
       - key: DATABASE_URL_UNPOOLED
         sync: false
+      # Clé privée RSA de déchiffrement des sauvegardes GitHub (jamais commitée).
+      - key: BACKUP_RSA_PRIVATE_KEY
+        sync: false
       # Récupération email Resend : clé et expéditeur vérifié requis en production.
       - key: RESEND_API_KEY
         sync: false
