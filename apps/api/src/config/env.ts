@@ -10,6 +10,8 @@ const schema = z.object({
   /** Interface d'écoute. `0.0.0.0` en production (proxy/hébergeur), localhost en dev. */
   HOST: z.string().default('0.0.0.0'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL est requis'),
+  DATABASE_URL_UNPOOLED: z.string().optional(),
+  BACKUP_RSA_PRIVATE_KEY: z.string().optional(),
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-me-at-least-32-chars'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-refresh-secret-change-me-at-least-32-chars'),
   JWT_ACCESS_EXPIRES: z.string().default('15m'),
