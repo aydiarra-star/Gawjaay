@@ -1,0 +1,37 @@
+name: Build Neon backup function
+
+on:
+  pull_request:
+    paths:
+      - "infra/neon/dailybackup/**"
+      - ".github/workflows/build-neon-backup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: infra/neon/dailybackup/package.json
+      - name: Install function dependencies
+        working-directory: infra/neon/dailybackup
+        run: npm install --no-audit --no-fund
+      - name: Bundle function for Neon Node.js runtime
+        working-directory: infra/neon/dailybackup
+        run: npm run bundle
+      - name: Package function bundle
+        working-directory: infra/neon/dailybackup/dist
+        run: zip -q function.zip index.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gawjaay-neon-dailybackup
+          path: infra/neon/dailybackup/dist/function.zip
+          if-no-files-found: error
+          retention-days: 1
