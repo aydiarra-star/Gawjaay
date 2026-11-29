@@ -2473,8 +2473,8 @@ tbody tr:last-child td {
   display: flex;
   align-items: center;
   direction: ltr;
-  /* -50% → 0 fait progresser la piste vers la droite, sans saut grâce au doublon. */
-  animation: gawjaay-announcement-scroll-right 28s linear infinite;
+  /* 0 → -50% fait défiler le message de droite à gauche, sans saut grâce au doublon. */
+  animation: gawjaay-announcement-scroll-left 28s linear infinite;
   will-change: transform;
 }
 .announcement-item {
@@ -2493,9 +2493,9 @@ tbody tr:last-child td {
   flex: 0 0 auto;
   color: var(--primary);
 }
-@keyframes gawjaay-announcement-scroll-right {
-  from { transform: translate3d(-50%, 0, 0); }
-  to { transform: translate3d(0, 0, 0); }
+@keyframes gawjaay-announcement-scroll-left {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
 }
 .announcement-ticker:hover .announcement-track,
 .announcement-ticker:focus-within .announcement-track {
