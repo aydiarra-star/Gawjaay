@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bundle": "esbuild index.mjs --bundle --platform=node --target=node24 --format=esm --banner:js=\"import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(import.meta.url);\" --minify --outfile=dist/index.mjs"
+    "bundle": "esbuild index.mjs --bundle --platform=node --target=node24 --format=esm --banner:js=\"import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);\" --minify --outfile=dist/index.mjs"
   },
   "dependencies": {
     "@neon/functions": "0.11.0",
