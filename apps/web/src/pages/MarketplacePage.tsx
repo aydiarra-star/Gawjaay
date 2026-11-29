@@ -22,6 +22,7 @@ import {
 import { PublicProductImage } from '../components/product';
 import { ProductDownloadButton } from '../components/premium';
 import { BuyerHeader } from '../components/BuyerHeader';
+import { SignupSuccess } from '../components/SignupSuccess';
 import { BuyerBottomNav } from '../components/BuyerBottomNav';
 import { useCart } from '../context/CartContext';
 import { storeWhatsappLink } from '../lib/whatsapp';
@@ -295,6 +296,7 @@ export function MarketplacePage() {
       <BuyerHeader />
 
       <main className="main">
+        <div className="main-inner"><SignupSuccess /></div>
         <div className="main-inner">
           {/* Localisation + recherche (maquette) */}
           <div className="mkt-top">
