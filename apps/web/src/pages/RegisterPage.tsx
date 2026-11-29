@@ -304,7 +304,7 @@ export function RegisterPage() {
             )}
 
             <button className="btn btn-block btn-lg" type="submit" disabled={busy}>
-              {busy ? 'Création…' : form.accountType === 'CUSTOMER' ? 'Créer mon compte acheteur' : 'Créer ma boutique'}
+              {busy ? 'Création…' : form.accountType === 'CUSTOMER' ? 'Créer mon compte acheteur' : 'Créer mon compte'}
             </button>
           </form>
           <hr className="divider" />
