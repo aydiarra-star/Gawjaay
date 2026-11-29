@@ -38,6 +38,7 @@ export function ResetPasswordPage() {
         <div className="card" style={{ padding: 28 }}>
           <h1>Nouveau mot de passe</h1>
           <p className="muted small">Choisissez un mot de passe d’au moins huit caractères. Le lien ne peut être utilisé qu’une seule fois.</p>
+          {!token && <Alert kind="error">Ce lien de récupération est incomplet. Demandez un nouveau lien depuis la page de connexion.</Alert>}
           {error && <Alert kind="error">{error}</Alert>}
           <form onSubmit={onSubmit}>
             <div className="field">
