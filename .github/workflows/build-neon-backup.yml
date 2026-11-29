@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   bundle:
@@ -33,3 +33,19 @@ jobs:
           path: infra/neon/dailybackup/dist/function.zip
           if-no-files-found: error
           retention-days: 1
+      - name: Publish temporary deployment payload branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          base64 -w0 infra/neon/dailybackup/dist/function.zip > /tmp/gawjaay-function.zip.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git branch -D neon-bundle-temp 2>/dev/null || true
+          git checkout --orphan neon-bundle-temp
+          git rm -rf . >/dev/null 2>&1 || true
+          cp /tmp/gawjaay-function.zip.b64 function.zip.b64
+          printf '%s\n' "$RUN_ID" > run-id.txt
+          git add function.zip.b64 run-id.txt
+          git commit -m "chore(ci): publish temporary Neon function payload"
+          git push --force origin HEAD:refs/heads/neon-bundle-temp
