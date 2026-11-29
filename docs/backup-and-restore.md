@@ -12,7 +12,7 @@
 
 ## Sécurité
 
-La route ne s'exécute que pour un déclencheur Neon signé de type `schedule`. Le bucket est privé. Le processus d'import exige un schéma et un historique de migrations identiques et refuse toute table cible non vide. L'import est transactionnel et s'annule intégralement à la première erreur. Il n'existe pas de route HTTP publique permettant de déclencher une restauration.
+La route ne s'exécute que pour un déclencheur Neon signé de type `schedule`. Le bucket est privé. Le processus d'import exige un schéma et un historique de migrations identiques et refuse toute table cible non vide. L'import est transactionnel et s'annule intégralement à la première erreur. La restauration utilise elle aussi un déclencheur Neon signé, avec une clé d'objet dans le chemin `/restore/daily/<fichier>.json.gz`. Ne jamais activer ce déclencheur sur la branche de production ; effectuer les exercices sur une branche vide et isolée.
 
 ## Déploiement
 
