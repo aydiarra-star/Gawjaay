@@ -21,8 +21,8 @@ async function publishStore(org: TestOrg, overrides: Record<string, unknown> = {
   expect(res.status).toBe(200);
 }
 
-async function createSeller(org: TestOrg, sellerType: 'INDIVIDUAL' | 'MERCHANT' | 'BUSINESS', body: Record<string, unknown> = {}) {
-  // L'inscription BUSINESS crée désormais automatiquement un profil MERCHANT.
+async function createSeller(org: TestOrg, sellerType: 'MERCHANT' | 'BUSINESS', body: Record<string, unknown> = {}) {
+  // L'inscription BUSINESS crée automatiquement un profil MERCHANT.
   await prisma.sellerProfile.deleteMany({ where: { userId: org.userId } });
   return request(app)
     .post('/api/v1/sellers')
