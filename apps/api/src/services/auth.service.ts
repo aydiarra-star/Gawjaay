@@ -204,9 +204,10 @@ async function sendPasswordResetEmail(to: string, fullName: string, token: strin
 
   const resetUrl = new URL(`${env.APP_PUBLIC_URL.replace(/\/$/, '')}/reset-password`);
   resetUrl.searchParams.set('token', token);
-  const safeName = fullName.replace(/[&<>"']/g, (char) => ({
+  const htmlEscapes: Record<string, string> = {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[char] ?? char);
+  };
+  const safeName = fullName.replace(/[&<>"']/g, (char) => htmlEscapes[char] ?? char);
 
   let response: Response;
   try {
