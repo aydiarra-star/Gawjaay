@@ -105,6 +105,7 @@ describe('auth', () => {
 
     const forgot = await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.test' });
     expect(forgot.status).toBe(200);
+    expect(forgot.body.message).toContain('Si un compte correspond');
     const token = forgot.body.devToken;
     expect(token).toBeTruthy();
 
