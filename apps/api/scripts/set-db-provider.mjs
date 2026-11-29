@@ -4,7 +4,8 @@
  *
  * Prisma n'accepte pas de provider piloté par variable d'environnement. Pour
  * garder UN SEUL schéma canonique (aucune duplication de modèles), ce script
- * réécrit uniquement la ligne `provider = "…"` du bloc `datasource`.
+ * réécrit le provider et active `directUrl` uniquement en PostgreSQL : Prisma
+ * Migrate/pg_dump utilisent la connexion directe Neon, l'API garde le pooler.
  *
  *   DATABASE_PROVIDER=sqlite      (défaut) → dev / test / CI / déploiement Docker
  *   DATABASE_PROVIDER=postgresql            → production PostgreSQL managé
@@ -35,7 +36,24 @@ if (!datasourceRe.test(schema)) {
   process.exit(1);
 }
 
-const updated = schema.replace(datasourceRe, `$1"${provider}"`);
+let updated = schema.replace(datasourceRe, `$1"${provider}"`);
+
+const datasourceBlockRe = /(datasource\\s+\\w+\\s*\\{)([^}]*)(\\})/s;
+const datasourceMatch = updated.match(datasourceBlockRe);
+if (!datasourceMatch) {
+  console.error('Bloc datasource Prisma introuvable.');
+  process.exit(1);
+}
+let datasourceBody = datasourceMatch[2].replace(/^\\s*directUrl\\s*=.*\\r?\\n?/gm, '');
+if (provider === 'postgresql') {
+  const urlLine = /(\\n\\s*url\\s*=\\s*env\\("DATABASE_URL"\\)\\s*)/;
+  if (!urlLine.test(datasourceBody)) {
+    console.error('Ligne url = env("DATABASE_URL") introuvable dans datasource.');
+    process.exit(1);
+  }
+  datasourceBody = datasourceBody.replace(urlLine, `$1\\n  directUrl = env("DATABASE_URL_UNPOOLED")`);
+}
+updated = updated.replace(datasourceBlockRe, `$1${datasourceBody}$3`);
 if (updated === schema) {
   console.log(`Prisma datasource déjà en « ${provider} » — aucun changement.`);
 } else {
