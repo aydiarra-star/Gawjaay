@@ -4,7 +4,7 @@ import { SENEGAL_REGIONS } from '@gawjaay/shared';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 import { Alert } from '../components/ui';
-import { IconStore, IconUsers } from '../components/icons';
+import { IconStore } from '../components/icons';
 
 type FieldKey =
   | 'fullName'
@@ -38,7 +38,7 @@ export function RegisterPage() {
     email: '',
     phone: '',
     password: '',
-    accountType: 'BUSINESS' as 'BUSINESS' | 'INDIVIDUAL',
+    accountType: 'BUSINESS' as const,
     organizationName: '',
     storeName: '',
     region: 'Dakar',
@@ -66,10 +66,8 @@ export function RegisterPage() {
     if (!form.email.trim()) errs.email = "L'adresse email est obligatoire.";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errs.email = 'Adresse email invalide.';
     if (form.password.length < 8) errs.password = 'Le mot de passe doit contenir au moins 8 caractères.';
-    if (form.accountType === 'BUSINESS') {
-      if (form.organizationName.trim().length < 2) errs.organizationName = "Le nom de l'entreprise doit contenir au moins 2 caractères.";
-      if (form.storeName.trim().length < 2) errs.storeName = 'Le nom de la boutique doit contenir au moins 2 caractères.';
-    }
+    if (form.organizationName.trim().length < 2) errs.organizationName = "Le nom de l'entreprise doit contenir au moins 2 caractères.";
+    if (form.storeName.trim().length < 2) errs.storeName = 'Le nom de la boutique doit contenir au moins 2 caractères.';
     return errs;
   }
 
@@ -125,17 +123,14 @@ export function RegisterPage() {
         fullName: form.fullName.trim(),
         // Les champs facultatifs vides ne sont pas envoyés (chaîne vide ≠ valeur).
         ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
-        ...(form.accountType === 'BUSINESS'
-          ? { organizationName: form.organizationName.trim(), storeName: form.storeName.trim() }
-          : {}),
+        organizationName: form.organizationName.trim(),
+        storeName: form.storeName.trim(),
         ...(form.region ? { region: form.region } : {}),
         ...(form.city.trim() ? { city: form.city.trim() } : {}),
       });
       // Compte réellement créé : on redirige vers l'espace du compte choisi et on
       // affiche une confirmation de création.
-      navigate(form.accountType === 'INDIVIDUAL' ? '/seller' : '/app', {
-        state: { accountCreated: true, accountType: form.accountType },
-      });
+      navigate('/app', { state: { accountCreated: true, accountType: 'BUSINESS' } });
     } catch (err) {
       if (err instanceof ApiError) {
         setFieldErrors(fieldErrorsFrom(err));
@@ -170,21 +165,13 @@ export function RegisterPage() {
           Gaw<span>Jaay</span>
         </Link>
         <div className="card" style={{ padding: 28 }}>
-          <h1>{form.accountType === 'BUSINESS' ? 'Créer ma boutique' : 'Créer mon espace vendeur ambulant'}</h1>
+          <h1>Créer ma boutique</h1>
           <p className="muted small" style={{ marginBottom: 20 }}>
-            Choisissez votre activité : boutique de quartier ou commerce ambulant. Le parcours bana-bana est destiné aux vendeurs qui exercent sans boutique fixe.
+            GawJaay est exclusivement réservé aux commerçants disposant d’une boutique de quartier.
           </p>
           {error && <Alert kind="error">{error}</Alert>}
 
           <form onSubmit={onSubmit} noValidate>
-            <div className="row" style={{ gap: 8, marginBottom: 20 }}>
-              <button type="button" className={`btn btn-sm ${form.accountType === 'BUSINESS' ? '' : 'btn-secondary'}`} onClick={() => update('accountType', 'BUSINESS')}>
-                <IconStore size={14} /> Boutique
-              </button>
-              <button type="button" className={`btn btn-sm ${form.accountType === 'INDIVIDUAL' ? '' : 'btn-secondary'}`} onClick={() => update('accountType', 'INDIVIDUAL')}>
-                <IconUsers size={14} /> Bana-bana / ambulant
-              </button>
-            </div>
 
             <div className="form-row">
               <div className="field">
@@ -240,8 +227,7 @@ export function RegisterPage() {
               {fieldError('password')}
             </div>
 
-            {form.accountType === 'BUSINESS' && (
-              <>
+            <>
                 <hr className="divider" />
                 <div className="form-row">
                   <div className="field">
@@ -269,8 +255,7 @@ export function RegisterPage() {
                     {fieldError('storeName')}
                   </div>
                 </div>
-              </>
-            )}
+            </>
             <div className="form-row">
               <div className="field">
                 <label htmlFor="region">Région</label>
