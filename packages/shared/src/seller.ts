@@ -6,11 +6,10 @@
  * « vendeur vérifié » / « boutique certifiée » ne doit jamais être dérivé de
  * ces valeurs. La vérification réelle sera un processus séparé, plus tard.
  */
-export const SELLER_TYPES = ['INDIVIDUAL', 'MERCHANT', 'BUSINESS'] as const;
+export const SELLER_TYPES = ['MERCHANT', 'BUSINESS'] as const;
 export type SellerType = (typeof SELLER_TYPES)[number];
 
 export const SELLER_TYPE_LABELS: Record<SellerType, string> = {
-  INDIVIDUAL: 'Bana-bana / ambulant',
   MERCHANT: 'Commerçant',
   BUSINESS: 'Entreprise',
 };
@@ -28,9 +27,8 @@ export function isSellerStatus(value: unknown): value is SellerStatus {
 }
 
 /**
- * Un vendeur MERCHANT/BUSINESS est rattaché à une Organization existante (la
- * Gestion reste sa source opérationnelle). Un INDIVIDUAL peut exister sans
- * Organization. Cette distinction pilote les règles de sécurité.
+ * Tous les profils vendeurs actifs sont rattachés à une Organization
+ * existante ; la boutique reste leur source opérationnelle.
  */
 export function requiresOrganization(sellerType: SellerType): boolean {
   return sellerType === 'MERCHANT' || sellerType === 'BUSINESS';
