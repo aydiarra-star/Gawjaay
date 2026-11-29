@@ -26,7 +26,7 @@ dans `config.js`. Une variable explicitement définie mais invalide fait échoue
 ## 1. Déployer le backend (Render — recommandé)
 
 Le dépôt contient [`render.yaml`](../render.yaml) : un *blueprint* qui crée **l'API (Docker)**
-et **une base PostgreSQL managée**, en injectant `DATABASE_URL` et en générant les secrets JWT.
+et conserve l'ancienne base Render temporaire. La base active du pilote est Neon PostgreSQL en région Frankfurt.
 
 1. Créer un compte sur <https://render.com> et connecter le dépôt GitHub `aydiarra-star/Gawjaay`.
 2. **New** → **Blueprint** → choisir le dépôt → Render lit `render.yaml` et propose
@@ -44,7 +44,8 @@ Variables créées automatiquement par le blueprint :
 | --- | --- |
 | `NODE_ENV` | `production` |
 | `DATABASE_PROVIDER` | `postgresql` |
-| `DATABASE_URL` | base `gawjaay-db` (interne) |
+| `DATABASE_URL` | URL Neon poolée (trafic applicatif) |
+| `DATABASE_URL_UNPOOLED` | URL Neon directe (migrations et sauvegardes) |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | générés par Render |
 | `FRONTEND_URL` | `https://aydiarra-star.github.io` |
 | `PAYMENTS_MODE` | `disabled` |
@@ -55,6 +56,8 @@ Variables créées automatiquement par le blueprint :
 > passage à une offre payante sans validation explicite.
 
 ### Migrations de base au démarrage (garde-fous production)
+
+Pour Neon, `DATABASE_URL` doit utiliser l'hôte `-pooler` pour les requêtes applicatives ; `DATABASE_URL_UNPOOLED` doit être l'URL directe (sans `-pooler`) pour `prisma migrate deploy` et `pg_dump`. Le script `set-db-provider.mjs` ajoute automatiquement `directUrl` au datasource PostgreSQL et le retire pour SQLite.
 
 Le conteneur prépare la base **avant** de servir le trafic
 (`apps/api/docker-entrypoint.sh` → `apps/api/scripts/db-migrate.mjs`) :
