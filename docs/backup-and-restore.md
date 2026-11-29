@@ -6,7 +6,7 @@
 - Base ciblée : branche de production Neon, variable `DATABASE_URL` injectée par Neon.
 - Stockage privé : bucket `gawjaay-backups` (aucun accès public).
 - Déclencheur : quotidien à **02:15 UTC** (03:15 à Paris en hiver).
-- Runtime : Node.js 24 fournit nativement les modules `@neondatabase/serverless`, `@neon/functions` et `@aws-sdk/client-s3` ; aucun paquet `pg` externe n'est requis.\n- Format : export JSON compressé gzip, avec snapshot PostgreSQL cohérent (`REPEATABLE READ READ ONLY`), noms des tables et historique Prisma.
+- Runtime : Node.js 24 utilise `pg.Pool` avec `attachDatabasePool` (`@neon/functions`). Le paquet `pg` et ses dépendances sont intégrés au bundle esbuild ; le bundle fournit aussi `createRequire` pour les dépendances CommonJS.\n- Format : export JSON compressé gzip, avec snapshot PostgreSQL cohérent (`REPEATABLE READ READ ONLY`), noms des tables et historique Prisma.
 - Rétention : au plus 14 sauvegardes et 3,5 Gio cumulés ; limite de 800 Mio par fichier compressé pour préserver la marge sous le quota de 5 Go du stockage gratuit.
 - Le dépôt n'inclut aucun identifiant, clé S3, URI de connexion ni secret.
 
