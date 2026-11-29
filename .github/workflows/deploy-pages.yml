@@ -41,7 +41,7 @@ jobs:
 
       - name: Add and validate runtime API configuration
         env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://gawjaay-api.onrender.com/api/v1' }}
         run: |
           node --input-type=module <<'NODE'
           import { writeFileSync } from 'node:fs';
