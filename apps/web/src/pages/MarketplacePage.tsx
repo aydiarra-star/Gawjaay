@@ -296,8 +296,8 @@ export function MarketplacePage() {
       <BuyerHeader />
 
       <main className="main">
-        <div className="main-inner"><SignupSuccess /></div>
         <div className="main-inner">
+          <SignupSuccess />
           {/* Localisation + recherche (maquette) */}
           <div className="mkt-top">
             <label className="mkt-location">
