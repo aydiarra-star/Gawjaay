@@ -160,17 +160,14 @@ describe('M2 — cohérence du prix (resolveUnitPrice)', () => {
 // ─────────────────────────────── SELLER PROFILE ───────────────────────────────
 
 describe('M2 — profil vendeur', () => {
-  it('crée un vendeur INDIVIDUAL sans organisation', async () => {
+  it('refuse la création d’un profil vendeur ambulant sans boutique', async () => {
     const org = await createOrg();
     await prisma.sellerProfile.deleteMany({ where: { userId: org.userId } });
     const res = await request(app)
       .post('/api/v1/sellers')
       .set({ Authorization: `Bearer ${org.token}` })
       .send({ sellerType: 'INDIVIDUAL', displayName: 'Awa Particulier', city: 'Thiès' });
-    expect(res.status).toBe(201);
-    expect(res.body.seller.sellerType).toBe('INDIVIDUAL');
-    expect(res.body.seller.organizationId).toBeNull();
-    expect(res.body.seller.status).toBe('ACTIVE');
+    expect(res.status).toBe(400);
   });
 
   it('exige une organisation pour MERCHANT et la vérifie (membre actif)', async () => {
@@ -210,14 +207,14 @@ describe('M2 — profil vendeur', () => {
     const dup = await request(app)
       .post('/api/v1/sellers')
       .set({ Authorization: `Bearer ${org.token}` })
-      .send({ sellerType: 'INDIVIDUAL', displayName: 'Doublon' });
+      .send({ sellerType: 'MERCHANT', displayName: 'Doublon', organizationId: org.organizationId });
     expect(dup.status).toBe(409);
   });
 
   it('empêche un vendeur de modifier le profil d\'un autre (ownership)', async () => {
     const a = await createOrg('a');
     const b = await createOrg('b');
-    const sellerB = await createSeller(b, 'INDIVIDUAL');
+    const sellerB = await createSeller(b, 'MERCHANT');
     const res = await request(app)
       .patch(`/api/v1/sellers/${sellerB.body.seller.id}`)
       .set({ Authorization: `Bearer ${a.token}` })
@@ -279,60 +276,48 @@ describe('M2 — annonces (listing)', () => {
     expect(res.status).toBe(404);
   });
 
-  it('un INDIVIDUAL publie un article hors catalogue avec prix et quantité explicites', async () => {
+  it('refuse les annonces hors catalogue d’un profil historique INDIVIDUAL', async () => {
     const org = await createOrg();
-    await createSeller(org, 'INDIVIDUAL');
+    await prisma.sellerProfile.deleteMany({ where: { userId: org.userId } });
+    await prisma.sellerProfile.create({
+      data: { userId: org.userId, sellerType: 'INDIVIDUAL', status: 'ACTIVE', displayName: 'Ancien profil', organizationId: null },
+    });
     const res = await request(app)
       .post('/api/v1/listings')
       .set({ Authorization: `Bearer ${org.token}` })
-      .send({ title: 'Téléphone occasion', price: 45000, quantity: 1, condition: 'USED' });
-    expect(res.status).toBe(201);
-    expect(res.body.listing.price).toBe(45000);
-    expect(res.body.listing.quantity).toBe(1);
-    expect(res.body.listing.productId).toBeNull();
+      .send({ title: 'Article libre', price: 45000, quantity: 1 });
+    expect(res.status).toBe(403);
   });
 
-  it('refuse une annonce INDIVIDUAL référençant un produit ou sans prix/quantité', async () => {
+  it('un commerçant ne peut publier que des produits de sa boutique', async () => {
     const org = await createOrg();
-    await createSeller(org, 'INDIVIDUAL');
-    const { productId } = await createProduct(org, { price: 14000 });
-
-    const withProduct = await request(app)
+    await createSeller(org, 'MERCHANT');
+    const res = await request(app)
       .post('/api/v1/listings')
       .set({ Authorization: `Bearer ${org.token}` })
-      .send({ title: 'Annonce', productId, price: 100, quantity: 1 });
-    expect(withProduct.status).toBe(400);
-
-    const missing = await request(app)
-      .post('/api/v1/listings')
-      .set({ Authorization: `Bearer ${org.token}` })
-      .send({ title: 'Annonce sans prix' });
-    expect(missing.status).toBe(400);
+      .send({ title: 'Annonce sans produit', price: 100, quantity: 1 });
+    expect(res.status).toBe(400);
   });
 
   it('empêche un vendeur de lire ou modifier l\'annonce d\'un autre', async () => {
     const a = await createOrg('a');
     const b = await createOrg('b');
-    await createSeller(a, 'INDIVIDUAL');
-    await createSeller(b, 'INDIVIDUAL');
-
+    await createSeller(a, 'MERCHANT');
+    await createSeller(b, 'MERCHANT');
+    const { productId } = await createProduct(a, { price: 1000 });
     const created = await request(app)
       .post('/api/v1/listings')
       .set({ Authorization: `Bearer ${a.token}` })
-      .send({ title: 'Article A', price: 1000, quantity: 1 });
+      .send({ title: 'Article A', productId, storeId: a.storeId });
     expect(created.status).toBe(201);
     const listingId = created.body.listing.id;
 
     const read = await request(app).get(`/api/v1/listings/${listingId}`).set({ Authorization: `Bearer ${b.token}` });
     expect(read.status).toBe(404);
-
     const patch = await request(app).patch(`/api/v1/listings/${listingId}`).set({ Authorization: `Bearer ${b.token}` }).send({ title: 'Piraté' });
     expect(patch.status).toBe(404);
-
     const del = await request(app).delete(`/api/v1/listings/${listingId}`).set({ Authorization: `Bearer ${b.token}` });
     expect(del.status).toBe(404);
-
-    // L'annonce de A reste intacte.
     const still = await prisma.listing.findUnique({ where: { id: listingId } });
     expect(still?.title).toBe('Article A');
     expect(still?.status).toBe('ACTIVE');
@@ -340,16 +325,16 @@ describe('M2 — annonces (listing)', () => {
 
   it('désactive une annonce sans la supprimer (aucune destruction)', async () => {
     const org = await createOrg();
-    await createSeller(org, 'INDIVIDUAL');
+    await createSeller(org, 'MERCHANT');
+    const { productId } = await createProduct(org, { price: 1000 });
     const created = await request(app)
       .post('/api/v1/listings')
       .set({ Authorization: `Bearer ${org.token}` })
-      .send({ title: 'Article', price: 1000, quantity: 1 });
+      .send({ title: 'Article', productId, storeId: org.storeId });
+    expect(created.status).toBe(201);
     const id = created.body.listing.id;
-
     const del = await request(app).delete(`/api/v1/listings/${id}`).set({ Authorization: `Bearer ${org.token}` });
     expect(del.status).toBe(200);
-
     const row = await prisma.listing.findUnique({ where: { id } });
     expect(row).not.toBeNull();
     expect(row?.status).toBe('INACTIVE');
