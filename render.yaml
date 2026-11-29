@@ -10,10 +10,9 @@
 # Il faut alors la reporter (une seule fois) dans la variable Actions
 # `VITE_API_URL` du dépôt, puis relancer le workflow « Deploy frontend ».
 #
-# Remarque : l'offre « free » de Render met le service en veille après
-# inactivité (le premier appel suivant est plus lent) et la base gratuite expire
-# au bout de 90 jours. Pour une production durable, utiliser une offre payante
-# (ou tout autre hébergeur Docker + PostgreSQL, voir docs/deployment.md).
+# Remarque : le service Free Render se met en veille après inactivité. La base
+# PostgreSQL Free créée pour GawJaay affiche une expiration au 29/12/2026 (30 jours).
+# Ne jamais y enregistrer des données commerçants réelles ; voir l'audit production.
 
 services:
   - type: web
@@ -21,7 +20,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/health/live
     autoDeploy: true
     envVars:
       - key: NODE_ENV
@@ -41,10 +40,17 @@ services:
         value: "false"
       - key: MIGRATIONS_STRICT
         value: "true"
+      # Neon : DATABASE_URL poolée pour le trafic API ; URL directe pour migrations/backup.
+      # Valeurs confidentielles définies dans l'environnement Render, jamais dans Git.
       - key: DATABASE_URL
-        fromDatabase:
-          name: gawjaay-db
-          property: connectionString
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      # Récupération email Resend : clé et expéditeur vérifié requis en production.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       # Secrets JWT générés par Render (jamais commités).
       - key: JWT_ACCESS_SECRET
         generateValue: true
@@ -58,11 +64,6 @@ services:
         value: disabled
       - key: APP_PUBLIC_URL
         value: https://aydiarra-star.github.io/Gawjaay
-      # Envoi transactionnel : clés fournies dans Render après validation du domaine Resend.
-      - key: RESEND_API_KEY
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_WEBHOOK_SECRET

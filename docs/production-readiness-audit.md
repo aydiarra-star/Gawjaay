@@ -1,90 +1,81 @@
 # Audit de préparation à la mise en service — GawJaay
 
 Date : 29 novembre 2026 (Europe/Paris)  
-Dépôt : [aydiarra-star/Gawjaay](https://github.com/aydiarra-star/Gawjaay)  
-Commit de référence : `44525c45fe001e2f3bb9bb24cddf268bfd877ee3`
+Commit déployé : `bea08719ea0c2afcba6e2ff5024898424e60117f`
 
 ## Verdict
 
-**Le socle technique est maintenant déployé et répond, mais GawJaay n'est pas encore prêt pour une ouverture commerciale générale ni pour recevoir des données réelles de commerçants.**
+**GawJaay dispose d'une API en ligne, d'un frontend publié, d'une base Neon migrée et d'un parcours de récupération de mot de passe testé. Le pilote réel reste bloqué par deux dépendances externes : expéditeur email vérifié et sauvegarde hors Neon.** La base Render gratuite qui expire le 29 décembre 2026 n'est plus la base active.
 
-Les éléments confirmés : API Render en ligne, PostgreSQL connecté, migrations strictes appliquées, frontend GitHub Pages publié et configuré vers la bonne API, parcours bana-bana renommé, changement de mot de passe protégé, publication Pages limitée à `main`.
+## Architecture actuelle
 
-Les blocages restants sont principalement la durée de vie de la base gratuite, l'absence de sauvegarde/restauration vérifiée, la récupération de compte par email, le SMS, les paiements en ligne, le portail fournisseur autonome si celui-ci est requis, et les tests directs depuis un réseau public.
-
-## État réellement observé
-
-| Élément | État vérifié |
+| Composant | État vérifié |
 | --- | --- |
-| API Render | Service `gawjaay-api`, URL `https://gawjaay-api.onrender.com`, plan Free, région Oregon, auto-déploiement actif. |
-| PostgreSQL | `gawjaay-db`, PostgreSQL 16, statut `available`, plan Free, région Oregon. Expiration affichée : **29/12/2026**. |
-| Démarrage strict | Journaux Render : `strict=true`, `dbPushFallback=false`, PostgreSQL joignable dès la première tentative. |
-| Migrations | 7 migrations détectées, aucune en attente ; `prisma migrate deploy` terminé sans erreur. |
-| Initialisation | Client Prisma vérifié ; backfill recherche exécuté sur une base neuve (0 produit sur 0) ; API démarrée en environnement production. |
-| Santé | Les sondes Render `GET /api/v1/health` répondent HTTP 200 de façon répétée. Le corps JSON n'a pas été récupéré directement depuis cet environnement. |
-| Frontend | Branche `gh-pages` publiée, URL canonique `https://aydiarra-star.github.io/Gawjaay/`, base `/Gawjaay/`, configuration runtime pointant vers l'API Render. |
-| SPA | `404.html` restaure les routes profondes (`/marketplace`, `/app`, etc.) avant le chargement de l'application. |
-| Publication | Le workflow Pages ne publie désormais que depuis `main`, même avec `workflow_dispatch`. |
-| Blueprint | `autoSync=false`, statut `paused` ; le dernier plan a retourné `no_changes`. Les changements d'infrastructure nécessitent une approbation explicite. |
+| Frontend | GitHub Pages : `https://aydiarra-star.github.io/Gawjaay/`; bundle contient Mot de passe oublié et Nouveau mot de passe. |
+| API | Render Free, Oregon, `https://gawjaay-api.onrender.com`; dernier déploiement observé `live`. |
+| Base active | Neon `gawjaay-production`, PostgreSQL 16, région AWS Europe Central (Frankfurt), plan Free. |
+| Capacité Neon Free | 1 GiB de stockage par branche, 100 CU-heures/mois, compute suspendu après 5 minutes par défaut, historique PITR de 6 heures. |
+| Base Render historique | `gawjaay-db`, PostgreSQL 16, Free, Oregon, expiration affichée au 29/12/2026 ; non utilisée après bascule Neon. À conserver temporairement comme secours jusqu'à la fin des vérifications. |
+| Prisma | 7 migrations appliquées avec succès sur Neon ; 33 tables, dont `_prisma_migrations`. |
+| Snapshot / restauration | Snapshot manuel `gawjaay-post-migrations-2026-11-29` créé ; restauré sur `gawjaay-restore-drill` ; 33 tables et 7 migrations vérifiées sur la branche restaurée. |
+| Email | Interface et API Resend déployées ; envoi réel en attente de `RESEND_API_KEY` et `EMAIL_FROM` sur un domaine vérifié. |
+| Tests | PR #72 : CI, Commerce, M5 et E2E desktop/mobile réussis. |
 
-Le déploiement Render du commit `3940db17325150be0cd990e2e9197d75c76a6202` est confirmé `live`. Le déploiement de contrôle du commit `44525c45fe001e2f3bb9bb24cddf268bfd877ee3` a également été confirmé `live`.
+## Base de données et sauvegardes
 
-## Corrections fusionnées et publiées
+- [x] Nouveau projet Neon Free créé en Frankfurt.
+- [x] Connexion de l'API Render basculée sur le Neon pooler.
+- [x] Les sept migrations versionnées ont été appliquées ; aucune migration en attente.
+- [x] Les trente-trois tables attendues ont été vérifiées.
+- [x] Snapshot manuel créé et restauration testée sur une branche isolée ; la structure et l'historique de migrations correspondent.
+- [ ] Ajouter l'URL directe Neon `DATABASE_URL_UNPOOLED` dans Render et la déclarer dans Prisma `directUrl` pour les prochaines migrations et les sauvegardes. Le code est en PR #73.
+- [ ] Mettre en place une sauvegarde chiffrée hors Neon (autre fournisseur ou stockage indépendant) et tester `pg_dump` / `pg_restore`. Un snapshot Neon et le PITR ne constituent pas une copie indépendante.
+- [ ] Exécuter le smoke test public GitHub Actions après fusion de PR #73 ; il doit vérifier le bundle Pages, la configuration runtime et `database.connected=true`, `database.schema=ok`, `database.mode=migrations`.
 
-| PR | Correction | État |
-| --- | --- | --- |
-| #64 | Sens de lecture du bandeau et slogan officiel | Fusionnée |
-| #65 | Migrations de production strictes, repli destructif désactivé | Fusionnée |
-| #67 | Documentation alignée sur les garde-fous Render | Fusionnée ; 3 validations réussies |
-| #68 | Authentification obligatoire sur le changement de mot de passe ; révocation des refresh tokens | Fusionnée ; 3 validations réussies |
-| #69 | Parcours vendeur sans boutique fixe présenté comme « Bana-bana / ambulant » | Fusionnée ; 3 validations réussies |
-| #70 | Publication Pages réservée à `main`, test de non-régression et exemple d'environnement corrigé | Fusionnée ; 3 validations réussies |
+Le plan Free est suffisant pour un pilote très léger et une démonstration ; il n'apporte ni SLA, ni garantie de disponibilité, ni sauvegarde hors fournisseur. La limite de 100 CU-heures et 1 GiB doit être surveillée. L'API Render est encore dans l'Oregon alors que Neon est à Frankfurt : mesurer la latence réelle depuis Dakar et Paris ; ne pas promettre une expérience temps réel avant cette mesure.
 
-Le bundle Pages actuellement publié contient le libellé « Bana-bana / ambulant » et le message de confirmation correspondant. Le schéma interne `INDIVIDUAL` est conservé sans migration ; le statut bana-bana est déclaratif et non certifié.
+## Compte et récupération
 
-## Blocages P0 — avant données réelles
+- [x] Page « Mot de passe oublié ? » depuis la connexion.
+- [x] Page « Nouveau mot de passe » avec validation et retour à la connexion.
+- [x] Jeton de récupération à usage unique, haché en base et expirant après une heure.
+- [x] Ancien jeton invalidé lors d'une nouvelle demande.
+- [x] Réponse anti-énumération, y compris si l'envoi Resend échoue.
+- [x] Parcours API et E2E desktop/mobile validés.
+- [ ] Vérifier un domaine expéditeur auprès de Resend, puis saisir la clé API et l'adresse `EMAIL_FROM` dans Render. Sans cela, l'API refuse explicitement la récupération en production.
+- SMS non requis pour le parcours cœur MVP ; aucun code SMS n'est prétendu envoyé.
 
-- [ ] **Base durable.** La base PostgreSQL Free expire le 29 décembre 2026. Ne pas y engager les données réelles des commerçants. Une solution persistante doit être choisie avant cette échéance. Aucun passage à une offre payante ni migration régionale sans accord explicite.
-- [ ] **Sauvegarde et restauration.** Aucun backup réel ni exercice de restauration n'a été vérifié. Définir la rétention, les accès et le chiffrement ; réussir une restauration sur un environnement séparé.
-- [ ] **Test public de bout en bout.** La configuration GitHub Pages et les logs Render sont vérifiés, mais l'environnement d'exécution de cet audit ne résout pas les domaines publics par DNS. Cela ne prouve pas une panne du site ; il reste à tester depuis un réseau externe : chargement, CORS, inscription, connexion, création boutique, produit, vente/commande et consultation des données.
-- [ ] **Récupération de compte.** Aucun fournisseur d'email transactionnel n'est connecté ; le parcours « mot de passe oublié » ne peut pas envoyer de lien réel.
-- [ ] **Protection du compte par SMS.** Aucun fournisseur SMS n'est connecté ; la livraison du code n'est pas opérationnelle.
+## Périmètre produit du pilote
 
-## P1 — à cadrer avant l'ouverture générale
+- **Fournisseurs :** fiches internes par boutique (contacts, achats, dettes). Un fournisseur n'est pas un compte utilisateur externe dans le MVP ; le portail autonome ne bloque pas le pilote.
+- **Paiements :** espèces, paiement à la livraison et enregistrement manuel d'un paiement Wave/Orange Money par le commerçant. Aucun paiement automatique n'est activé ; aucun statut payé ne doit être inventé.
+- **Passerelles futures :** Wave Business et Orange Money Web Payment nécessitent onboarding marchand et permissions ; PayTech demande validation et justificatifs ; PayDunya prélève des frais transactionnels. Aucun branchement réel sans comptes, clés et validation commerciale.
+- **Abonnements :** désactivés ; pas de facturation récurrente.
+- **Vendeurs :** profils boutique et bana-bana déclaratifs, pas de certification officielle.
 
-- [ ] **Portail fournisseur.** Les fournisseurs sont actuellement des fiches rattachées à l'organisation d'une boutique, avec achats et dettes. Ils ne disposent pas encore d'un compte autonome pour gérer leur catalogue, leurs offres ou leurs commandes. Si les fournisseurs doivent être des utilisateurs directs de GawJaay, construire et tester ce parcours.
-- [ ] **Paiement en ligne et abonnements.** `PAYMENTS_MODE=disabled` ; les abonnements payants ne sont pas activables. Les paiements manuels enregistrés dans l'application ne prouvent pas qu'un paiement Wave/Orange Money/carte a été encaissé par une passerelle.
-- [ ] **Surveillance et alertes.** Mettre en place des alertes sur disponibilité, base, erreurs API, échecs de déploiement et migrations. Contrôler dans la réponse de santé `database.connected`, `database.schema` et `database.mode`, pas seulement HTTP 200.
-- [ ] **Région d'hébergement.** L'API et la base sont en Oregon, loin du marché sénégalais visé. Mesurer la latence réelle avant le pilote ; toute migration vers une autre région doit inclure une procédure de transfert de base et une validation préalable.
-- [ ] **Vérification des vendeurs.** Les types `Bana-bana / ambulant`, `Commerçant` et `Entreprise` sont déclaratifs ; ne pas afficher « vérifié » ou « certifié » sans un vrai processus de contrôle.
-- [ ] **Conformité.** Finaliser les conditions d'utilisation, la confidentialité, la conservation/suppression des données et les procédures de support et de signalement.
+## Déploiement et sécurité
 
-## P2 — préparation opérationnelle
-
-- [ ] Guide de démarrage des boutiques de quartier et vendeurs ambulants.
-- [ ] Tests sur téléphones réels, petits écrans et connexions lentes.
-- [ ] Procédure de retour arrière après un déploiement et exercice d'incident.
-- [ ] Vérifier les liens et routes profondes depuis plusieurs appareils et réseaux.
-
-## Ce qui ne doit pas être annoncé comme disponible
-
-- Paiement par carte ou paiement mobile encaissé automatiquement par GawJaay.
-- Abonnement payant et facturation récurrente.
-- Vérification officielle d'identité ou certification des vendeurs.
-- Portail autonome des fournisseurs.
-- Récupération de mot de passe par email ou vérification SMS tant que les prestataires ne sont pas configurés.
+- [x] Migrations strictes : `MIGRATIONS_STRICT=true`, `DB_PUSH_FALLBACK=false`.
+- [x] API Render en ligne après bascule Neon ; migrations confirmées.
+- [x] Frontend Pages configuré vers la bonne URL API.
+- [x] Publication Pages limitée à `main`.
+- [ ] PR #73 : health check hébergeur sans SQL (`/api/v1/health/live`) pour permettre le scale-to-zero Neon.
+- [ ] PR #73 : contrôle public automatique après chaque publication Pages.
+- [ ] PR #73 : séparer URL Neon poolée (trafic API) et directe (migrations/pg_dump).
+- [ ] Finaliser la politique de confidentialité, conditions d'utilisation, conservation/suppression, support et signalement.
+- [ ] Mesurer la latence depuis Dakar/Paris et tester sur appareils réels / connexions lentes.
 
 ## Règles de lancement
 
-1. Ne pas créer de produits, stocks, boutiques, commandes ou chiffres fictifs pour embellir la démonstration.
-2. Ne pas inviter de commerçants à saisir des données réelles dans la base gratuite expirant le 29/12/2026.
-3. Ne pas acheter d'offre, changer de région ou créer un service payant sans accord explicite.
-4. Ne considérer GawJaay prêt pour un pilote qu'après base durable, sauvegarde restaurée, test public de bout en bout et parcours de récupération de compte défini.
-5. Ne considérer l'ouverture générale qu'après les points P0/P1 adaptés au périmètre commercial choisi.
+1. Ne pas utiliser l'ancienne base Render Free qui expire le 29/12/2026.
+2. Ne pas considérer le snapshot Neon comme sauvegarde hors fournisseur.
+3. Ne pas ouvrir le pilote réel avant une sauvegarde indépendante restaurée, le smoke test public réussi et la récupération email activée.
+4. Aucun abonnement payant, changement de plan, dépense ou donnée commerciale fictive.
+5. Le portail fournisseur autonome, SMS et paiement automatique restent hors périmètre MVP et clairement désactivés.
 
 ## Limites de cet audit
 
-- Les statuts Render, journaux de démarrage, configuration GitHub Pages et validations GitHub ont été contrôlés via les intégrations connectées.
-- Les ouvertures HTTP directes depuis l'environnement de travail ont échoué sur la résolution DNS/sortie réseau. Cela **ne prouve pas** que le site ou l'API soit indisponible.
-- Aucun compte commerçant réel ni aucune donnée métier réelle n'ont été créés pendant cet audit.
-- Aucun changement payant, aucune migration de région et aucune modification de plan n'ont été effectués.
+- Les migrations, tables et restauration snapshot ont été vérifiées directement sur Neon.
+- Les déploiements, logs et variables Render ont été vérifiés via l'intégration.
+- Le test HTTP depuis l'environnement de travail n'est pas fiable ; le smoke test public de PR #73 doit fournir une preuve depuis un runner externe.
+- Aucune donnée commerçant réelle ni paiement réel n'a été créé.

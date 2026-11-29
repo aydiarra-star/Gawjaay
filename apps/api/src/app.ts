@@ -89,10 +89,14 @@ export function createApp() {
     }),
   );
 
-  // Sonde de disponibilité (hébergeur). Elle répond TOUJOURS 200 — un conteneur
-  // qui démarre en mode dégradé ne doit pas être tué ni faire échouer le
-  // déploiement (incident Render du 2026-10-06) — mais elle expose l'état réel
-  // de la base pour que ce mode dégradé soit visible et alertable :
+  // Liveness Render : aucune requête SQL. Nécessaire pour les bases serverless
+  // (Neon) qui doivent pouvoir s'endormir après 5 minutes sans trafic.
+  app.get('/api/v1/health/live', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
+
+  // Sonde détaillée : répond 200 mais expose l'état réel de PostgreSQL.
+  // Utilisée par les contrôles externes et les diagnostics, pas par Render.
   //   database.schema = 'ok' | 'degraded' (migration refusée) | 'unknown'
   app.get('/api/v1/health', (_req, res) => {
     void healthPayload().then((payload) => res.json(payload));
