@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 import { Alert } from '../components/ui';
@@ -7,6 +7,8 @@ import { Alert } from '../components/ui';
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const passwordReset = Boolean((location.state as { passwordReset?: boolean } | null)?.passwordReset);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +40,7 @@ export function LoginPage() {
           <p className="muted small" style={{ marginBottom: 20 }}>
             Accédez à votre espace GawJaay.
           </p>
+          {passwordReset && <Alert kind="success">Votre mot de passe a été modifié. Vous pouvez vous connecter.</Alert>}
           {error && <Alert kind="error">{error}</Alert>}
           <form onSubmit={onSubmit} noValidate>
             <div className="field">
