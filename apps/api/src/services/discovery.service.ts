@@ -388,19 +388,19 @@ export interface PublicListing {
 
 /**
  * Découverte des annonces actives d'un vendeur actif. Une annonce commerçant
- * reste adossée au produit réel (prix via resolveUnitPrice, stock réel) ; une
- * annonce de vendeur ambulant conserve ses champs propres (prix/quantité de l'annonce).
+ * reste adossée au produit réel (prix via resolveUnitPrice, stock réel).
+ * Les profils historiques INDIVIDUAL sont exclus de la découverte publique.
  */
 export async function discoverListings(f: CommonFilters): Promise<Page<PublicListing>> {
   const listings = await prisma.listing.findMany({
     where: {
       status: 'ACTIVE',
-      seller: { status: 'ACTIVE', sellerType: f.sellerType ?? { in: ['MERCHANT', 'BUSINESS'] } },
+      seller: { is: { status: 'ACTIVE', sellerType: f.sellerType ?? { in: ['MERCHANT', 'BUSINESS'] } } },
       ...(f.fulfillment ? { fulfillment: f.fulfillment } : {}),
       ...(f.region ? { region: f.region } : {}),
       ...(f.city ? { city: f.city } : {}),
       // Annonce commerçant : produit réel obligatoirement publié ET actif.
-      // (Annonce ambulant sans produit : conservée telle quelle.)
+      // Les annonces hors catalogue historiques ne sont plus exposées.
       OR: [
         { productId: null },
         { product: { is: { isActive: true, marketplaceVisible: true } } },
