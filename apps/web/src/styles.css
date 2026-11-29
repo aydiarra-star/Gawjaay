@@ -2778,7 +2778,7 @@ tbody tr:last-child td {
 @media (max-width: 640px) {
   .landing-topbar {
     column-gap: 12px;
-    row-gap: 10px;
+    row-gap: 8px;
     padding-block: 10px;
   }
   .landing-topbar .brand {
