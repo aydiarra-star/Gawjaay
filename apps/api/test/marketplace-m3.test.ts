@@ -359,7 +359,7 @@ describe('M3 — sécurité et isolation', () => {
     const org = await createOrg();
     const seller = await createSeller(org, 'MERCHANT');
     const sellerId = seller.body.seller.id as string;
-    const p = await createProduct(org, { price: 45000 });
+    const p = await createProduct(org, { price: 45000, marketplaceVisible: true });
     await setStock(org, p.variantId, 1);
     await publishStore(org);
     await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${org.token}` }).send({ title: 'Téléphone', productId: p.productId, storeId: org.storeId });
@@ -376,7 +376,7 @@ describe('M3 — sécurité et isolation', () => {
   it('exclut une annonce INACTIVE', async () => {
     const org = await createOrg();
     await createSeller(org, 'MERCHANT');
-    const p = await createProduct(org, { price: 1000 });
+    const p = await createProduct(org, { price: 1000, marketplaceVisible: true });
     await setStock(org, p.variantId, 1);
     await publishStore(org);
     const created = await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${org.token}` }).send({ title: 'Article', productId: p.productId, storeId: org.storeId });
