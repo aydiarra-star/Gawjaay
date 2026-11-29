@@ -254,10 +254,10 @@ export async function requestPasswordReset(email: string): Promise<{ token?: str
   if (emailReady) {
     try {
       await sendPasswordResetEmail(user.email, user.fullName, token);
-    } catch (error) {
-      // Un lien qui n'a pas été livré ne doit jamais rester utilisable.
+    } catch {
+      // Ne pas révéler l'existence d'un compte via une panne du fournisseur.
+      // Le lien non livré est invalidé ; la réponse publique reste générique.
       await prisma.passwordReset.update({ where: { id: reset.id }, data: { usedAt: new Date() } });
-      throw error;
     }
   } else if (env.NODE_ENV === 'production') {
     await prisma.passwordReset.update({ where: { id: reset.id }, data: { usedAt: new Date() } });
