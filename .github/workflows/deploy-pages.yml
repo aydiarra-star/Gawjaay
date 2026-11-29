@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 15
     env:
       NODE_ENV: production
-      VITE_BASE_PATH: /Gawjaay/
+      VITE_BASE_PATH: /GawJaay/
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -58,7 +58,7 @@ jobs:
           }
           const host = url.hostname.toLowerCase();
           const localHost = host === 'localhost' || host.endsWith('.localhost') || ['127.0.0.1', '::1', '[::1]'].includes(host);
-          const privateIpv4 = /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.)/.test(host);
+          const privateIpv4 = /^(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|169\\.254\\.)/.test(host);
           if (url.protocol !== 'https:' || !host || localHost || privateIpv4 || url.username || url.password) {
             throw new Error('VITE_API_URL must use HTTPS, a public host, and no embedded credentials.');
           }
@@ -90,4 +90,4 @@ jobs:
           git commit -m "deploy(web): publish main"
           git push origin HEAD:gh-pages
 
-# Deployment is intentionally sourced from main and publishes the complete built SPA to gh-pages.
+# GitHub Pages project paths are case-sensitive: keep this aligned with the repository name.
