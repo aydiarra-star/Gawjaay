@@ -105,6 +105,14 @@ describe('contrôle externe de production', () => {
   });
 });
 
+describe('connexion PostgreSQL Neon', () => {
+  it('utilise une URL poolée pour l’API et une URL directe pour Prisma Migrate', () => {
+    expect(read(apiRoot, 'scripts', 'set-db-provider.mjs')).toMatch(/DATABASE_URL_UNPOOLED/);
+    expect(read(apiRoot, 'scripts', 'set-db-provider.mjs')).toMatch(/provider === 'postgresql'/);
+    expect(read(repoRoot, 'render.yaml')).toMatch(/key: DATABASE_URL_UNPOOLED/);
+  });
+});
+
 describe('client Prisma (scripts/verify-prisma-client.mjs)', () => {
   it('échoue quand le client est absent, périmé ou incohérent', () => {
     expect(verifyClient).toMatch(/client Prisma absent/);
