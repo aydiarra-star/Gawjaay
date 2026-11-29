@@ -23,7 +23,7 @@ export function BuyerHeader({ showCart = true }: { showCart?: boolean }) {
             Gaw<span className="buyer-brand-jaay">Jaay</span>
           </span>
         </span>
-        <span className="buyer-tagline">La marketplace qui connecte le commerce sénégalais.</span>
+        <span className="buyer-tagline">Vends vite, vends mieux.</span>
       </Link>
       <div className="topbar-spacer" />
       <nav className="buyer-nav" aria-label="Navigation principale">
