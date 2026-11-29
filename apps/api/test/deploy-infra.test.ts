@@ -33,6 +33,7 @@ const apiPackage = JSON.parse(read(apiRoot, 'package.json')) as {
 };
 const appSource = read(apiRoot, 'src', 'app.ts');
 const renderYaml = read(repoRoot, 'render.yaml');
+const pagesWorkflow = read(repoRoot, '.github', 'workflows', 'deploy-pages.yml');
 
 describe('démarrage du conteneur (docker-entrypoint.sh)', () => {
   it('détermine le provider Prisma avant toute génération', () => {
@@ -139,5 +140,12 @@ describe('sonde de disponibilité', () => {
 
   it('bloque le démarrage si les migrations de production ne sont pas prêtes', () => {
     expect(renderYaml).toMatch(/- key: MIGRATIONS_STRICT\s+value: "true"/);
+  });
+});
+
+
+describe('publication GitHub Pages', () => {
+  it('n’autorise la publication gh-pages que depuis main, même en déclenchement manuel', () => {
+    expect(pagesWorkflow).toMatch(/^\s+if:\s+github\.ref\s*==\s*'refs\/heads\/main'\s*$/m);
   });
 });
