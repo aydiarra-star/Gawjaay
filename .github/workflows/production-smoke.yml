@@ -1,0 +1,61 @@
+name: Production smoke
+
+on:
+  workflow_run:
+    workflows: ["Deploy GawJaay web"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gawjaay-production-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify published GitHub Pages bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 --max-time 60 \
+            https://aydiarra-star.github.io/Gawjaay/ -o index.html
+          JS_PATH="$(grep -oE 'assets/index-[^"]+\\.js' index.html | head -n 1)"
+          test -n "$JS_PATH"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 3 --max-time 60 \
+            "https://aydiarra-star.github.io/Gawjaay/$JS_PATH" -o app.js
+          grep -Fq 'Mot de passe oublié' app.js
+          grep -Fq 'Nouveau mot de passe' app.js
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 3 --max-time 30 \
+            https://aydiarra-star.github.io/Gawjaay/config.js -o config.js
+          grep -Fq 'https://gawjaay-api.onrender.com/api/v1' config.js
+          echo "GitHub Pages bundle and API runtime configuration are published."
+
+      - name: Verify public API and database state
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 \
+            --connect-timeout 15 --max-time 90 \
+            https://gawjaay-api.onrender.com/api/v1/health -o health.json
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const health = JSON.parse(readFileSync('health.json', 'utf8'));
+          const failures = [];
+          if (health.status !== 'ok') failures.push('API status is not ok');
+          if (health.database?.connected !== true) failures.push('PostgreSQL is not connected');
+          if (health.database?.schema !== 'ok') failures.push('Database schema is not healthy');
+          if (health.database?.mode !== 'migrations') failures.push('Database did not start through versioned migrations');
+          if (failures.length) {
+            console.error(failures.join('\n'));
+            console.error(JSON.stringify(health));
+            process.exit(1);
+          }
+          console.log('External production smoke passed:', JSON.stringify(health.database));
+          NODE
