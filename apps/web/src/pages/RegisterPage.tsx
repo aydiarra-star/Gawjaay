@@ -170,9 +170,9 @@ export function RegisterPage() {
           Gaw<span>Jaay</span>
         </Link>
         <div className="card" style={{ padding: 28 }}>
-          <h1>{form.accountType === 'BUSINESS' ? 'Créer ma boutique' : 'Créer mon compte particulier'}</h1>
+          <h1>{form.accountType === 'BUSINESS' ? 'Créer ma boutique' : 'Créer mon espace vendeur ambulant'}</h1>
           <p className="muted small" style={{ marginBottom: 20 }}>
-            Choisissez votre profil. Un compte boutique ouvre votre espace de gestion ; un compte particulier ouvre directement votre espace vendeur.
+            Choisissez votre activité : boutique de quartier ou commerce ambulant. Le parcours bana-bana est destiné aux vendeurs qui exercent sans boutique fixe.
           </p>
           {error && <Alert kind="error">{error}</Alert>}
 
@@ -182,7 +182,7 @@ export function RegisterPage() {
                 <IconStore size={14} /> Boutique
               </button>
               <button type="button" className={`btn btn-sm ${form.accountType === 'INDIVIDUAL' ? '' : 'btn-secondary'}`} onClick={() => update('accountType', 'INDIVIDUAL')}>
-                <IconUsers size={14} /> Particulier
+                <IconUsers size={14} /> Bana-bana / ambulant
               </button>
             </div>
 
