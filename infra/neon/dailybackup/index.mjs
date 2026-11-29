@@ -247,8 +247,10 @@ export default {
         const scheduledAt = parsed.invocation.data?.scheduledAt ?? parsed.invocation.scheduledAt ?? new Date().toISOString();
         return Response.json({ ok: true, ...(await createBackup(scheduledAt)) });
       }
-      if (url.pathname === '/restore') {
-        const key = url.searchParams.get('key');
+      if (url.pathname === '/restore' || url.pathname.startsWith('/restore/')) {
+        const key = url.pathname === '/restore'
+          ? url.searchParams.get('key')
+          : decodeURIComponent(url.pathname.slice('/restore/'.length));
         return Response.json({ ok: true, ...(await restoreBackup(key)) });
       }
       return new Response('not found', { status: 404 });
