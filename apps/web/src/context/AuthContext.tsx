@@ -29,7 +29,7 @@ export interface RegisterInput {
   password: string;
   fullName: string;
   phone?: string;
-  accountType: 'BUSINESS';
+  accountType: 'BUSINESS' | 'CUSTOMER';
   organizationName?: string;
   storeName?: string;
   region?: string;
