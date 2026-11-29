@@ -42,6 +42,12 @@ describe('verifyGitHubActionsOidc', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts a push on main from the exact backup workflow', async () => {
+    stubJwks();
+    const claims = await verifyGitHubActionsOidc(token({ event_name: 'push' }));
+    expect(claims?.event_name).toBe('push');
+  });
+
   it('rejects another repository or workflow before granting access', async () => {
     stubJwks();
     expect(await verifyGitHubActionsOidc(token({ repository: 'attacker/repo' }))).toBeNull();
