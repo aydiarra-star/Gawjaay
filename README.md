@@ -13,7 +13,8 @@ marketplace et tableau de bord.
 
 | Domaine | État |
 | --- | --- |
-| Authentification (inscription, connexion, refresh, reset) | ✅ Fonctionnel (testé) |
+| Authentification (inscription, connexion, refresh, changement de mot de passe) | ✅ Fonctionnel (testé) |
+| Récupération du mot de passe | 🟡 Parcours UI/API ajouté ; activation réelle conditionnée à une clé Resend et un domaine expéditeur vérifié |
 | Isolation multi-tenant (organisation) | ✅ Fonctionnel (testé) |
 | Produits & variantes | ✅ Fonctionnel |
 | Stock (entrées, sorties, transferts, inventaire, historique) | ✅ Fonctionnel (testé) |
