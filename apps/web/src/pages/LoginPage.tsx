@@ -55,6 +55,7 @@ export function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
+            <p className="small" style={{ textAlign: 'right', marginTop: -8 }}><Link to="/forgot-password">Mot de passe oublié ?</Link></p>
             <button className="btn btn-block btn-lg" type="submit" disabled={busy}>
               {busy ? 'Connexion…' : 'Se connecter'}
             </button>
