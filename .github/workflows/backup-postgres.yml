@@ -1,6 +1,8 @@
 name: Encrypted PostgreSQL backup and restore drill
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -72,7 +74,7 @@ jobs:
           printf '%s' "$KEY_MATERIAL" | xxd -r -p > key-material.bin
           openssl pkeyutl -encrypt -pubin -inkey .github/backup-public.pem \
             -in key-material.bin -out key.enc \
-            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
           printf '%s' "$IV" > iv.hex
           tar -czf gawjaay-backup.tar.gz key.enc iv.hex tag.bin dump.enc
           test -s gawjaay-backup.tar.gz
