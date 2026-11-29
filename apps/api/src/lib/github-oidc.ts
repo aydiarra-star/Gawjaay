@@ -49,7 +49,7 @@ export async function verifyGitHubActionsOidc(token: string): Promise<JwtClaims 
       claims.repository !== EXPECTED_REPOSITORY ||
       claims.ref !== EXPECTED_REF ||
       claims.workflow_ref !== EXPECTED_WORKFLOW ||
-      !['schedule', 'workflow_dispatch'].includes(String(claims.event_name))
+      !['push', 'schedule', 'workflow_dispatch'].includes(String(claims.event_name))
     ) {
       return null;
     }
