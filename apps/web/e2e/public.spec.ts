@@ -3,13 +3,13 @@ import { expect, test } from '@playwright/test';
 test.describe('pages publiques', () => {
   test('la page d\'accueil affiche la promesse et les accès', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /Vendre vite\.\s*Gérer mieux\./ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Vends vite\.\s*Vends mieux\./ })).toBeVisible();
     // La CTA principale est présente dans le héros (le libellé apparaît aussi en en-tête et pied de page).
     await expect(page.getByRole('main').getByRole('link', { name: 'Créer ma boutique' })).toBeVisible();
     await expect(page.getByRole('main').getByRole('link', { name: 'Explorer la marketplace' })).toBeVisible();
   });
 
-  test('la navbar reste alignée sur mobile et le bandeau défile vers la droite', async ({ page }) => {
+  test('la navbar reste alignée sur mobile et le bandeau défile vers la gauche', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 740 });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/');
@@ -53,7 +53,7 @@ test.describe('pages publiques', () => {
       return { startX, endX };
     });
     if (!offsets) throw new Error('Le bandeau devrait avoir une animation active.');
-    expect(offsets.endX).toBeGreaterThan(offsets.startX);
+    expect(offsets.endX).toBeLessThan(offsets.startX);
   });
 
   test('la marketplace se charge en direct (route SPA profonde)', async ({ page }) => {

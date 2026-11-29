@@ -2,7 +2,7 @@
   "name": "gawjaay",
   "version": "1.0.0",
   "private": true,
-  "description": "GawJaay — Vendre vite. Gérer mieux. Plateforme SaaS multi-tenant de gestion commerciale pour le Sénégal.",
+  "description": "GawJaay — Vends vite, vends mieux. Plateforme SaaS multi-tenant de gestion commerciale pour le Sénégal.",
   "workspaces": [
     "packages/*",
     "apps/*"
