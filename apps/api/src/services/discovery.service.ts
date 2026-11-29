@@ -120,7 +120,7 @@ export function parseDiscoveryQuery(q: DiscoveryQuery): CommonFilters {
     city: str(q.city),
     priceMin: intOrUndefined(q.priceMin),
     priceMax: intOrUndefined(q.priceMax),
-    sellerType: isSellerType(q.sellerType) ? (q.sellerType as SellerType) : undefined,
+    sellerType: isSellerType(q.sellerType) && q.sellerType !== 'INDIVIDUAL' ? (q.sellerType as SellerType) : undefined,
     fulfillment: isFulfillmentMode(q.fulfillment) ? (q.fulfillment as FulfillmentMode) : undefined,
     inStockOnly: boolOrUndefined(q.inStockOnly) ?? true,
     page,
@@ -395,7 +395,7 @@ export async function discoverListings(f: CommonFilters): Promise<Page<PublicLis
   const listings = await prisma.listing.findMany({
     where: {
       status: 'ACTIVE',
-      seller: { status: 'ACTIVE', ...(f.sellerType ? { sellerType: f.sellerType } : {}) },
+      seller: { status: 'ACTIVE', sellerType: f.sellerType ?? { in: ['MERCHANT', 'BUSINESS'] } },
       ...(f.fulfillment ? { fulfillment: f.fulfillment } : {}),
       ...(f.region ? { region: f.region } : {}),
       ...(f.city ? { city: f.city } : {}),
@@ -634,7 +634,7 @@ export interface PublicSellerProfile extends PublicSeller {
 
 export async function getPublicSeller(id: string): Promise<PublicSellerProfile | null> {
   const seller = await prisma.sellerProfile.findFirst({
-    where: { id, status: 'ACTIVE' },
+    where: { id, status: 'ACTIVE', sellerType: { in: ['MERCHANT', 'BUSINESS'] } },
     select: {
       id: true,
       displayName: true,
