@@ -16,9 +16,10 @@ Base de données    ── PostgreSQL managé (ou SQLite sur volume persistant)
 ```
 
 GitHub Pages **ne peut héberger que le frontend statique**. L'API, l'authentification et la
-base de données vivent sur un hébergeur applicatif séparé. Le workflow de publication lit la variable
-Actions `VITE_API_URL`, valide qu'elle est une URL HTTPS publique se terminant par `/api/v1`, puis
-l'écrit dans `config.js`. Le déploiement échoue si cette variable manque ou est invalide.
+base de données vivent sur un hébergeur applicatif séparé. Le workflow de publication utilise
+`VITE_API_URL` si la variable Actions est définie, sinon l'URL Render configurée comme valeur de
+repli. Il valide dans les deux cas une URL HTTPS publique se terminant par `/api/v1`, puis l'écrit
+dans `config.js`. Une variable explicitement définie mais invalide fait échouer le déploiement.
 
 ---
 
@@ -48,40 +49,32 @@ Variables créées automatiquement par le blueprint :
 | `FRONTEND_URL` | `https://aydiarra-star.github.io` |
 | `PAYMENTS_MODE` | `disabled` |
 
-> ⚠️ Offre *free* : le service s'endort après inactivité (premier appel lent) et la base gratuite
-> expire au bout de 90 jours. Pour une production durable → plan payant.
+> ⚠️ Offre *free* : le service s'endort après inactivité (premier appel lent) et la base possède
+> une date d'expiration affichée dans Render. Ce stockage temporaire n'est pas une solution de
+> production durable. Prévoir une sauvegarde et un hébergement persistant avant l'échéance ; aucun
+> passage à une offre payante sans validation explicite.
 
-### Migrations de base au démarrage (et réparation automatique)
+### Migrations de base au démarrage (garde-fous production)
 
 Le conteneur prépare la base **avant** de servir le trafic
-(`apps/api/docker-entrypoint.sh` → `apps/api/scripts/db-migrate.mjs`), sans intervention :
+(`apps/api/docker-entrypoint.sh` → `apps/api/scripts/db-migrate.mjs`) :
 
 | Étape | Ce qui se passe |
 | --- | --- |
-| 1. Connexion | La base répond-elle ? Sinon, nouvelles tentatives espacées (`DB_CONNECT_ATTEMPTS`, `DB_CONNECT_DELAY_MS`) puis échec **explicite** : sans base, l'API ne peut rien servir. |
-| 2. Baseline | Base déjà peuplée par l'ancien `db push` (pas d'historique) → `migrate resolve --applied 0_init` (aucun SQL exécuté). |
-| 3. Réparation | Migration enregistrée **en échec** (erreur Prisma `P3009`) → `migrate resolve --rolled-back` puis nouvelle tentative : la base se débloque toute seule. |
-| 4. Migrations | `prisma migrate deploy` (migrations versionnées, **additives**). |
-| 5. Dernier recours | `prisma db push --accept-data-loss` aligne le schéma sur `schema.prisma`, puis l'historique est complété (`migrate resolve --applied`). Désactivable : `DB_PUSH_FALLBACK=false`. |
+| 1. Connexion | La base répond-elle ? Sinon, nouvelles tentatives espacées (`DB_CONNECT_ATTEMPTS`, `DB_CONNECT_DELAY_MS`) puis échec explicite. |
+| 2. Baseline | Une base historique sans table de migrations peut recevoir la baseline `0_init` sans exécuter de SQL. |
+| 3. Réparation | Une migration déjà enregistrée en échec (`P3009`) est marquée `rolled-back` avant une nouvelle tentative. |
+| 4. Migrations | `prisma migrate deploy` applique les migrations versionnées. |
 
-Un **échec de migration ne tue plus le conteneur** (l'ancien comportement rendait *tous* les
-déploiements impossibles : l'API restait figée sur une version antérieure, sans alerte). En cas
-d'échec, l'API démarre en **mode dégradé**, visible dans les logs et dans la sonde :
+**Configuration effective du Blueprint Render :**
+- `DB_PUSH_FALLBACK=false` : aucun repli `prisma db push --accept-data-loss` en production.
+- `MIGRATIONS_STRICT=true` : si les migrations ne passent pas, le processus s'arrête et le déploiement échoue.
+- Le serveur ne doit jamais être déclaré prêt sur la seule base d'un HTTP 200 : lire aussi
+  `database.connected`, `database.schema` et `database.mode` dans le JSON de santé.
 
-```bash
-curl -s https://gawjaay-api.onrender.com/api/v1/health
-# {"status":"ok","time":"…","database":{"connected":true,"schema":"ok","mode":"migrations"}}
-#                                   schema: "ok" | "degraded" (migrations refusées) | "unknown"
-```
-
-- `database.schema = "degraded"` → une migration a été refusée : lire les logs Render
-  (`[db-migrate]`), corriger le SQL fautif (`TIMESTAMP(3)` et non `DATETIME`, cf.
-  `apps/api/test/migrations.test.ts`), puis redéployer — la réparation du point 3 s'applique
-  automatiquement.
-- Pour préférer un déploiement marqué **en échec** plutôt qu'une API en mode dégradé :
-  `MIGRATIONS_STRICT=true` (variable Render).
-- La sonde `GET /api/v1/health` répond toujours `200` : un mode dégradé n'empêche pas le
-  déploiement d'aboutir, mais il est **observable**.
+Le script peut réparer une migration déjà enregistrée en échec, mais si le SQL échoue encore,
+le démarrage est bloqué par le mode strict. Aucune modification destructive automatique du schéma
+n'est autorisée par la configuration Render actuelle.
 
 ## 2. Déployer le backend (Docker — tout hôte : VPS, Hetzner…)
 
@@ -116,9 +109,10 @@ Le conteneur écoute sur `0.0.0.0:$PORT` (via `HOST`/`PORT`) et expose
 3. Relancer le workflow **Deploy frontend to GitHub Pages** (onglet Actions → *Run workflow*).
 4. Ouvrir <https://aydiarra-star.github.io/Gawjaay/> et vérifier inscription/connexion.
 
-Le workflow **échoue** si `VITE_API_URL` est vide ou invalide, n'utilise pas HTTPS, pointe vers
-un hôte local/privé, contient des identifiants, ou ne se termine pas par `/api/v1`. Le bundle
-est également vérifié contre les références localhost et les runtimes temporaires.
+Le workflow **échoue** si l'URL finale est invalide, n'utilise pas HTTPS, pointe vers un hôte
+local/privé, contient des identifiants, ou ne se termine pas par `/api/v1`. Si `VITE_API_URL`
+n'est pas définie, le workflow utilise la valeur de repli Render intégrée. Le bundle est également
+vérifié contre les références localhost et les runtimes temporaires.
 
 ## 4. Vérifications
 
