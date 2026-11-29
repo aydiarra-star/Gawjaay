@@ -243,3 +243,31 @@ export const IconBuilding = (p: IconProps) => (
     <path d="M8 8h3M8 12h3M8 16h3M17 13h1M17 16h1" />
   </Svg>
 );
+
+export const IconBasket = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 9.5h14l-1.3 9.5H6.3L5 9.5Z" />
+    <path d="m8.5 9.5 3.5-5 3.5 5" />
+    <path d="M9.5 13v3M12 13v3M14.5 13v3" />
+  </Svg>
+);
+
+export const IconChevronDown = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Svg>
+);
+
+export const IconArrowRight = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 12h15" />
+    <path d="m14 6 6 6-6 6" />
+  </Svg>
+);
+
+export const IconUser = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="8" r="3.5" />
+    <path d="M5 20a7 7 0 0 1 14 0" />
+  </Svg>
+);

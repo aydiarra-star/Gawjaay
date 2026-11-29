@@ -52,3 +52,137 @@
       box-shadow var(--dur-fast) var(--ease);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Identité maquette (logo vert/orange + baseline) — portée acheteur   */
+/* ------------------------------------------------------------------ */
+.buyer-brand-link {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.buyer-topbar .buyer-brand,
+.buyer-topbar .buyer-brand .buyer-brand-text,
+.buyer-topbar .buyer-brand .buyer-brand-jaay {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+.buyer-topbar .buyer-brand {
+  -webkit-text-fill-color: currentColor;
+}
+.buyer-topbar .buyer-brand .buyer-brand-text {
+  color: #00a651;
+  -webkit-text-fill-color: #00a651;
+}
+.buyer-topbar .buyer-brand .buyer-brand-jaay {
+  color: #ff7a00;
+  -webkit-text-fill-color: #ff7a00;
+}
+.buyer-topbar .buyer-brand .buyer-brand-mark {
+  background: linear-gradient(150deg, #00b359 0%, #008a44 100%);
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: #fff;
+  color: #fff;
+  border-color: rgb(255 255 255 / 0.35);
+}
+.buyer-tagline {
+  font-size: 0.72rem;
+  font-weight: 550;
+  color: var(--muted);
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+}
+@media (max-width: 560px) {
+  .buyer-tagline {
+    font-size: 0.68rem;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Barre inférieure acheteur (mobile, maquette)                        */
+/* ------------------------------------------------------------------ */
+.buyer-bottom-nav {
+  display: none;
+}
+@media (max-width: 860px) {
+  .buyer-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 28;
+    background: color-mix(in srgb, var(--surface) 96%, transparent);
+    backdrop-filter: saturate(1.5) blur(14px);
+    -webkit-backdrop-filter: saturate(1.5) blur(14px);
+    border-top: 1px solid var(--line);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .buyer-bottom-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 2px;
+    border-radius: var(--r-sm);
+    color: var(--muted);
+    font-size: 0.66rem;
+    font-weight: 620;
+    letter-spacing: 0.01em;
+  }
+  .buyer-bottom-link:hover {
+    text-decoration: none;
+  }
+  .buyer-bottom-link.active {
+    color: #008a44;
+  }
+  .buyer-bottom-link.active svg {
+    color: #00a651;
+  }
+  .buyer-bottom-iconwrap {
+    position: relative;
+    display: inline-flex;
+  }
+  .buyer-bottom-badge {
+    position: absolute;
+    top: -6px;
+    right: -10px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #e31b23;
+    color: #fff;
+    font-size: 0.66rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .buyer-bottom-center {
+    color: #008a44;
+    font-weight: 700;
+  }
+  .buyer-bottom-fab {
+    width: 52px;
+    height: 52px;
+    margin-top: -26px;
+    border-radius: 50%;
+    background: linear-gradient(150deg, #00b359 0%, #008a44 100%);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 4px solid var(--surface);
+    box-shadow: 0 6px 16px rgb(0 112 58 / 0.35);
+  }
+  /* Le bouton central surélevé déborde au-dessus de la barre : on dégage le contenu. */
+  .buyer-shell .main,
+  .mkt-home .main {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+}
