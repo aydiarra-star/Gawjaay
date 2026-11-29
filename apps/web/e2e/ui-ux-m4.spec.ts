@@ -227,7 +227,7 @@ test.describe('M4 — CTA achat / commande', () => {
     await card.getByRole('button', { name: 'Ajouter au panier' }).click();
     await expect(page.getByText('Ajouté au panier.')).toBeVisible();
     // Le panier est accessible.
-    await expect(page.getByRole('link', { name: /Panier/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Panier', exact: true })).toBeVisible();
     await ctx.close();
   });
 
