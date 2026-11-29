@@ -36,7 +36,11 @@ async function s3Request(method, key = '', query = {}, body = undefined, content
   const date = amzDate.slice(0, 8);
   const payloadHash = sha256(body ?? '');
   const headers = { host: url.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
-  if (contentType) headers['content-type'] = contentType;
+  const requestHeaders = { 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
+  if (contentType) {
+    headers['content-type'] = contentType;
+    requestHeaders['content-type'] = contentType;
+  }
   const signedHeaders = Object.keys(headers).sort().join(';');
   const canonicalHeaders = Object.keys(headers).sort().map((name) => `${name}:${String(headers[name]).trim()}\n`).join('');
   const canonicalRequest = [method, url.pathname, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].join('\n');
@@ -44,7 +48,7 @@ async function s3Request(method, key = '', query = {}, body = undefined, content
   const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${sha256(canonicalRequest)}`;
   const signature = createHmac('sha256', signingKey(date)).update(stringToSign).digest('hex');
   const authorization = `AWS4-HMAC-SHA256 Credential=${s3AccessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const response = await fetch(url, { method, headers: { ...headers, authorization }, body });
+  const response = await fetch(url, { method, headers: { ...requestHeaders, authorization }, body });
   if (!response.ok) throw new Error(`Neon Object Storage ${method} failed (HTTP ${response.status}).`);
   return response;
 }
