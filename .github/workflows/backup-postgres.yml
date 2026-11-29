@@ -1,0 +1,122 @@
+name: Encrypted PostgreSQL backup and restore drill
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: gawjaay-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup-and-restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: restore
+          POSTGRES_PASSWORD: restore-test-password
+          POSTGRES_DB: gawjaay_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U restore -d gawjaay_restore"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      API_URL: https://gawjaay-api.onrender.com
+      RESTORE_URL: postgresql://restore:restore-test-password@localhost:5432/gawjaay_restore?sslmode=disable
+    steps:
+      - name: Checkout backup public key
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 restore tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          pg_restore --version | grep -q 'PostgreSQL) 16'
+
+      - name: Export and encrypt production database
+        shell: bash
+        run: |
+          set -euo pipefail
+          OIDC_TOKEN="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=gawjaay-backup" | jq -er '.value')"
+          KEY_MATERIAL="$(openssl rand -hex 64)"
+          AES_KEY="${KEY_MATERIAL:0:64}"
+          MAC_KEY="${KEY_MATERIAL:64:64}"
+          IV="$(openssl rand -hex 16)"
+
+          # Le dump clair circule uniquement dans un pipe HTTPS -> OpenSSL.
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 \
+            --connect-timeout 15 --max-time 180 \
+            -X POST -H "Authorization: Bearer $OIDC_TOKEN" \
+            "$API_URL/api/v1/internal/backups/export" \
+            | openssl enc -aes-256-cbc -K "$AES_KEY" -iv "$IV" -out dump.enc
+
+          openssl dgst -sha256 -mac HMAC -macopt "hexkey:$MAC_KEY" -binary dump.enc > tag.bin
+          printf '%s' "$KEY_MATERIAL" | xxd -r -p > key-material.bin
+          openssl pkeyutl -encrypt -pubin -inkey .github/backup-public.pem \
+            -in key-material.bin -out key.enc \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+          printf '%s' "$IV" > iv.hex
+          tar -czf gawjaay-backup.tar.gz key.enc iv.hex tag.bin dump.enc
+          test -s gawjaay-backup.tar.gz
+          rm -f key-material.bin dump.enc key.enc iv.hex tag.bin
+
+          echo "Encrypted PostgreSQL archive created."
+
+      - name: Store encrypted daily backup (90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: gawjaay-postgres-backup-${{ github.run_id }}
+          path: gawjaay-backup.tar.gz
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Restore encrypted backup into temporary PostgreSQL 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          OIDC_TOKEN="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=gawjaay-backup" | jq -er '.value')"
+
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
+            --connect-timeout 15 --max-time 180 \
+            -X POST -H "Authorization: Bearer $OIDC_TOKEN" \
+            -H "Content-Type: application/gzip" \
+            --data-binary @gawjaay-backup.tar.gz \
+            "$API_URL/api/v1/internal/backups/decrypt" \
+            | pg_restore --no-owner --no-acl --dbname="$RESTORE_URL" -
+
+          TABLES="$(psql "$RESTORE_URL" -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
+          MIGRATIONS="$(psql "$RESTORE_URL" -Atqc 'SELECT count(*) FROM "_prisma_migrations"')"
+          test "$TABLES" -ge 25
+          test "$MIGRATIONS" -ge 7
+          echo "Restore drill passed: $TABLES tables, $MIGRATIONS migrations."
+
+      - name: Keep a monthly encrypted recovery point
+        if: success() && format('{0}', steps.date.outputs.day) == '01'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MONTH="$(date -u +%Y-%m)"
+          TAG="gawjaay-db-backup-$MONTH"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" gawjaay-backup.tar.gz --clobber
+          else
+            gh release create "$TAG" gawjaay-backup.tar.gz \
+              --title "GawJaay encrypted database backup $MONTH" \
+              --notes "Encrypted PostgreSQL 16 backup. Restore verification runs in the same workflow. The private RSA key remains in Render."
+          fi
