@@ -48,8 +48,9 @@ npm run test:e2e             # Playwright (desktop + mobile) — nécessite un b
 - Les profils vendeurs restent déclaratifs, sans vérification officielle.
 - Ne jamais activer une offre payante, déplacer la région ou remplacer la base sans accord explicite du propriétaire.
 
-## Inscription (boutique & vendeur ambulant)
-- Deux profils au même formulaire : `BUSINESS` (compte → organisation → première boutique → dashboard) et `INDIVIDUAL` (compte → profil vendeur → espace vendeur), présenté à l'utilisateur comme le parcours **bana-bana / commerçant ambulant** sans boutique fixe. Il n'ouvre pas un parcours de vendeur particulier généraliste.
+## Inscription (boutique de quartier uniquement)
+- GawJaay est exclusivement réservé aux commerçants disposant d'une boutique de quartier. L'inscription crée un compte → organisation → première boutique → dashboard. Les comptes particuliers, vendeurs ambulants et profils sans boutique sont refusés côté API, pas seulement masqués dans l'interface.
+- Les anciens profils `INDIVIDUAL` sont conservés pour l'historique mais ne peuvent plus publier d'annonces et ne sont plus exposés dans la marketplace publique.
 - **Champs facultatifs vides = chaîne vide** (et non clé absente) : l'API les normalise en « non fourni » (`emptyToUndefined` dans `apps/api/src/routes/auth.routes.ts`). Sans cette normalisation, l'inscription « bana-bana / ambulant » était rejetée en 400 (`min(2)` sur des chaînes vides) et le compte n'était jamais créé.
 - Messages d'erreur explicites : le serveur renvoie des messages français (`error.message` = messages du schéma zod, repli par code dans `apps/api/src/middleware/error.ts`) avec `details[]` (`path`, `message`) ; `RegisterPage` les affiche sous le champ concerné et surligne le champ (`aria-invalid`).
 - Confirmation de création : `navigate('/app' | '/seller', { state: { accountCreated: true } })` + composant `SignupSuccess` (monté dans `AppLayout` et `SellerHubPage`). Aucun message de réussite n'est affiché si le serveur n'a pas créé le compte.
