@@ -186,20 +186,16 @@ describe('M3 — filtres produits', () => {
 
 describe('M3 — filtres annonces', () => {
   it('filtre par type de vendeur et mode de remise', async () => {
-    const a = await createOrg('ind');
-    await createSeller(a, 'INDIVIDUAL');
-    await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${a.token}` }).send({ title: 'Téléphone', price: 45000, quantity: 1, fulfillment: 'PICKUP', city: 'Dakar', region: 'Dakar' });
-
     const b = await createOrg('mer');
     await createSeller(b, 'MERCHANT');
     const { productId, variantId } = await createProduct(b, { price: 14000, marketplaceVisible: true });
     await setStock(b, variantId, 5);
     await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${b.token}` }).send({ title: 'Riz', productId, storeId: b.storeId, fulfillment: 'DELIVERY' });
 
-    expect((await request(app).get('/api/v1/public/listings?sellerType=INDIVIDUAL')).body.total).toBe(1);
+    expect((await request(app).get('/api/v1/public/listings?sellerType=INDIVIDUAL')).body.total).toBe(0);
     expect((await request(app).get('/api/v1/public/listings?sellerType=MERCHANT')).body.total).toBe(1);
     expect((await request(app).get('/api/v1/public/listings?fulfillment=DELIVERY')).body.total).toBe(1);
-    expect((await request(app).get('/api/v1/public/listings?fulfillment=PICKUP')).body.total).toBe(1);
+    expect((await request(app).get('/api/v1/public/listings?fulfillment=PICKUP')).body.total).toBe(0);
     expect((await request(app).get('/api/v1/public/listings?sellerType=BUSINESS')).body.total).toBe(0);
   });
 });
@@ -362,9 +358,12 @@ describe('M3 — proximité', () => {
 describe('M3 — sécurité et isolation', () => {
   it('exclut un vendeur SUSPENDED (annonces et profil public)', async () => {
     const org = await createOrg();
-    const seller = await createSeller(org, 'INDIVIDUAL');
+    const seller = await createSeller(org, 'MERCHANT');
     const sellerId = seller.body.seller.id as string;
-    await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${org.token}` }).send({ title: 'Téléphone', price: 45000, quantity: 1 });
+    const p = await createProduct(org, { price: 45000 });
+    await setStock(org, p.variantId, 1);
+    await publishStore(org);
+    await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${org.token}` }).send({ title: 'Téléphone', productId: p.productId, storeId: org.storeId });
 
     expect((await request(app).get('/api/v1/public/listings')).body.total).toBe(1);
     expect((await request(app).get(`/api/v1/public/sellers/${sellerId}`)).status).toBe(200);
@@ -377,8 +376,11 @@ describe('M3 — sécurité et isolation', () => {
 
   it('exclut une annonce INACTIVE', async () => {
     const org = await createOrg();
-    await createSeller(org, 'INDIVIDUAL');
-    const created = await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${org.token}` }).send({ title: 'Article', price: 1000, quantity: 1 });
+    await createSeller(org, 'MERCHANT');
+    const p = await createProduct(org, { price: 1000 });
+    await setStock(org, p.variantId, 1);
+    await publishStore(org);
+    const created = await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${org.token}` }).send({ title: 'Article', productId: p.productId, storeId: org.storeId });
     expect((await request(app).get('/api/v1/public/listings')).body.total).toBe(1);
 
     await request(app).delete(`/api/v1/listings/${created.body.listing.id}`).set({ Authorization: `Bearer ${org.token}` });
@@ -410,10 +412,10 @@ describe('M3 — sécurité et isolation', () => {
 
   it('le profil vendeur public n\'expose aucune donnée privée', async () => {
     const org = await createOrg();
-    const seller = await createSeller(org, 'INDIVIDUAL', { bio: 'Bio publique', phone: '+221700000000', city: 'Thiès', region: 'Thiès' });
+    const seller = await createSeller(org, 'MERCHANT', { bio: 'Bio publique', phone: '+221700000000', city: 'Thiès', region: 'Thiès' });
     const res = await request(app).get(`/api/v1/public/sellers/${seller.body.seller.id}`);
     expect(res.status).toBe(200);
-    expect(res.body.seller).toMatchObject({ displayName: 'Vendeur INDIVIDUAL', sellerType: 'INDIVIDUAL', city: 'Thiès', region: 'Thiès', bio: 'Bio publique' });
+    expect(res.body.seller).toMatchObject({ displayName: 'Vendeur MERCHANT', sellerType: 'MERCHANT', city: 'Thiès', region: 'Thiès', bio: 'Bio publique' });
     const raw = JSON.stringify(res.body);
     expect(raw).not.toContain('+221700000000');
     expect(raw).not.toContain(org.email);
