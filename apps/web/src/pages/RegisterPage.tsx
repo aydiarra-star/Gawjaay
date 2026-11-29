@@ -4,7 +4,6 @@ import { SENEGAL_REGIONS } from '@gawjaay/shared';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 import { Alert } from '../components/ui';
-import { IconStore } from '../components/icons';
 
 type FieldKey =
   | 'fullName'
@@ -172,7 +171,6 @@ export function RegisterPage() {
           {error && <Alert kind="error">{error}</Alert>}
 
           <form onSubmit={onSubmit} noValidate>
-
             <div className="form-row">
               <div className="field">
                 <label htmlFor="fullName">Nom complet</label>
@@ -227,8 +225,7 @@ export function RegisterPage() {
               {fieldError('password')}
             </div>
 
-            <>
-                <hr className="divider" />
+            <hr className="divider" />
                 <div className="form-row">
                   <div className="field">
                     <label htmlFor="organizationName">Nom de l'entreprise</label>
@@ -255,7 +252,6 @@ export function RegisterPage() {
                     {fieldError('storeName')}
                   </div>
                 </div>
-            </>
             <div className="form-row">
               <div className="field">
                 <label htmlFor="region">Région</label>
