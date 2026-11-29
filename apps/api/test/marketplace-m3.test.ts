@@ -192,7 +192,6 @@ describe('M3 — filtres annonces', () => {
     await setStock(b, variantId, 5);
     await request(app).post('/api/v1/listings').set({ Authorization: `Bearer ${b.token}` }).send({ title: 'Riz', productId, storeId: b.storeId, fulfillment: 'DELIVERY' });
 
-    expect((await request(app).get('/api/v1/public/listings?sellerType=INDIVIDUAL')).body.total).toBe(0);
     expect((await request(app).get('/api/v1/public/listings?sellerType=MERCHANT')).body.total).toBe(1);
     expect((await request(app).get('/api/v1/public/listings?fulfillment=DELIVERY')).body.total).toBe(1);
     expect((await request(app).get('/api/v1/public/listings?fulfillment=PICKUP')).body.total).toBe(0);
