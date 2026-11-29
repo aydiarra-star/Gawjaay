@@ -16,11 +16,11 @@ interface AuthState {
   organizationId: string | null;
   organizations: OrganizationSummary[];
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<boolean>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => void;
   switchOrganization: (organizationId: string) => void;
-  refreshOrganizations: () => Promise<void>;
+  refreshOrganizations: () => Promise<OrganizationSummary[]>;
   updateUser: (user: SessionUser) => void;
 }
 
@@ -47,7 +47,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshOrganizations = useCallback(async () => {
     if (!isAuthenticated()) {
       setOrganizations([]);
-      return;
+      setOrgId(null);
+      return [];
     }
     const data = await api.get<{ organizations: OrganizationSummary[] }>('/organizations');
     setOrganizations(data.organizations);
@@ -58,6 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOrganization(first.id, first.stores[0]?.id);
       setOrgId(first.id);
     }
+    if (data.organizations.length === 0) setOrgId(null);
+    return data.organizations;
   }, []);
 
   useEffect(() => {
@@ -81,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshOrganizations]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     const data = await api.post<{ accessToken: string; refreshToken: string; user: SessionUser }>(
       '/auth/login',
       { email, password },
@@ -89,7 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setSession({ accessToken: data.accessToken, user: data.user });
     setUser(data.user);
-    await refreshOrganizations();
+    const availableOrganizations = await refreshOrganizations();
+    return availableOrganizations.length > 0;
   }, [refreshOrganizations]);
 
   const register = useCallback(async (input: RegisterInput) => {
