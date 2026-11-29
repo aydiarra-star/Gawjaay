@@ -7,8 +7,8 @@
  *    éventuellement une ProductVariant) existant. Le prix et la disponibilité
  *    proviennent des sources commerciales existantes (resolveUnitPrice + stock
  *    réel) ; les champs `price`/`quantity` de l'annonce restent nuls.
- *  - Vendeur INDIVIDUAL : l'annonce peut décrire un article hors catalogue ;
- *    `price` et `quantity` sont alors explicites et portés par l'annonce.
+ *  - Les profils historiques INDIVIDUAL ne peuvent plus créer ni publier
+ *    d'annonces ; seuls les commerçants rattachés à une boutique sont admis.
  */
 export const LISTING_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
