@@ -107,8 +107,12 @@ describe('contrôle externe de production', () => {
 
 describe('connexion PostgreSQL Neon', () => {
   it('utilise une URL poolée pour l’API et une URL directe pour Prisma Migrate', () => {
-    expect(read(apiRoot, 'scripts', 'set-db-provider.mjs')).toMatch(/DATABASE_URL_UNPOOLED/);
-    expect(read(apiRoot, 'scripts', 'set-db-provider.mjs')).toMatch(/provider === 'postgresql'/);
+    const providerScript = read(apiRoot, 'scripts', 'set-db-provider.mjs');
+    const providerRewrite = read(apiRoot, 'scripts', 'db-provider.mjs');
+    expect(providerScript).toMatch(/DATABASE_URL_UNPOOLED/);
+    expect(providerScript).toMatch(/rewriteDatasourceProvider/);
+    expect(providerRewrite).toMatch(/provider === 'postgresql'/);
+    expect(providerRewrite).toMatch(/directUrl = env\("DATABASE_URL_UNPOOLED"\)/);
     expect(read(repoRoot, 'render.yaml')).toMatch(/key: DATABASE_URL_UNPOOLED/);
   });
 });
