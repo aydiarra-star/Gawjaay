@@ -6,7 +6,7 @@
     "bundle": "esbuild index.mjs --bundle --platform=node --format=esm --minify --outfile=dist/index.mjs"
   },
   "dependencies": {
-    "@neon/functions": "1.13.0",
+    "@neon/functions": "0.11.0",
     "@neondatabase/serverless": "1.2.2"
   },
   "devDependencies": {
