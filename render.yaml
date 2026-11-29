@@ -10,10 +10,9 @@
 # Il faut alors la reporter (une seule fois) dans la variable Actions
 # `VITE_API_URL` du dépôt, puis relancer le workflow « Deploy frontend ».
 #
-# Remarque : l'offre « free » de Render met le service en veille après
-# inactivité (le premier appel suivant est plus lent) et la base gratuite expire
-# au bout de 90 jours. Pour une production durable, utiliser une offre payante
-# (ou tout autre hébergeur Docker + PostgreSQL, voir docs/deployment.md).
+# Remarque : le service Free Render se met en veille après inactivité. La base
+# PostgreSQL Free créée pour GawJaay affiche une expiration au 29/12/2026 (30 jours).
+# Ne jamais y enregistrer des données commerçants réelles ; voir l'audit production.
 
 services:
   - type: web
@@ -21,7 +20,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/health/live
     autoDeploy: true
     envVars:
       - key: NODE_ENV
