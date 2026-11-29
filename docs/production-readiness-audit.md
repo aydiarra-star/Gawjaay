@@ -14,7 +14,7 @@ Commit déployé : `578c6a97930d31b799d59fbce59c2ac6993a33f0`
 | Frontend | GitHub Pages : `https://aydiarra-star.github.io/Gawjaay/`; bundle contient Mot de passe oublié et Nouveau mot de passe. |
 | API | Render Free, Oregon, `https://gawjaay-api.onrender.com`; commit `578c6a9` déployé `live`. |
 | Base active | Neon `gawjaay-production`, PostgreSQL 16, région AWS Europe Central (Frankfurt), plan Free. |
-| Capacité Neon Free | 1 GiB PostgreSQL par projet, 5 GB Object Storage, fonctions Neon incluses ; usage à surveiller. |
+| Capacité Neon Free | 1 GiB PostgreSQL, 5 GB Object Storage, 100 CU-heures et 1 million d'invocations de fonctions par projet/mois ; usage à surveiller. |
 | Base Render historique | `gawjaay-db`, PostgreSQL 16, Free, Oregon, expiration affichée au 29/12/2026 ; non utilisée après bascule Neon. À conserver temporairement comme secours jusqu'à la fin des vérifications. |
 | Prisma | 7 migrations appliquées avec succès sur Neon ; 33 tables, dont `_prisma_migrations`. |
 | Snapshot / restauration | Snapshot manuel `gawjaay-post-migrations-2026-11-29` créé ; restauré sur `gawjaay-restore-drill` ; 33 tables et 7 migrations vérifiées sur la branche restaurée. |
