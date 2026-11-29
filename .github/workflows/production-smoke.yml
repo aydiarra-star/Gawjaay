@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 --max-time 60 \
             https://aydiarra-star.github.io/Gawjaay/ -o index.html
-          JS_PATH="$(grep -oE 'assets/index-[^"]+\\.js' index.html | head -n 1)"
+          JS_PATH="$(grep -oE 'assets/index-[^"]+\.js' index.html | head -n 1)"
           test -n "$JS_PATH"
           curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 3 --max-time 60 \
             "https://aydiarra-star.github.io/Gawjaay/$JS_PATH" -o app.js
