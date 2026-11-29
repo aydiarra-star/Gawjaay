@@ -389,7 +389,7 @@ export interface PublicListing {
 /**
  * Découverte des annonces actives d'un vendeur actif. Une annonce commerçant
  * reste adossée au produit réel (prix via resolveUnitPrice, stock réel) ; une
- * annonce particulier conserve ses champs propres (prix/quantité de l'annonce).
+ * annonce de vendeur ambulant conserve ses champs propres (prix/quantité de l'annonce).
  */
 export async function discoverListings(f: CommonFilters): Promise<Page<PublicListing>> {
   const listings = await prisma.listing.findMany({
@@ -400,7 +400,7 @@ export async function discoverListings(f: CommonFilters): Promise<Page<PublicLis
       ...(f.region ? { region: f.region } : {}),
       ...(f.city ? { city: f.city } : {}),
       // Annonce commerçant : produit réel obligatoirement publié ET actif.
-      // (Annonce particulier sans produit : conservée telle quelle.)
+      // (Annonce ambulant sans produit : conservée telle quelle.)
       OR: [
         { productId: null },
         { product: { is: { isActive: true, marketplaceVisible: true } } },
