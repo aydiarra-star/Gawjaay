@@ -75,7 +75,7 @@ const registerSchema = z.object({
     .max(120, 'Le nom complet ne doit pas dépasser 120 caractères'),
   phone: optionalText(30, 'Le téléphone'),
   accountType: z
-    .enum(['BUSINESS'], {
+    .enum(['BUSINESS', 'CUSTOMER'], {
       required_error: 'Le type de compte est obligatoire',
       invalid_type_error: 'GawJaay est réservé aux commerçants disposant d’une boutique de quartier.',
     })
@@ -97,8 +97,8 @@ const changeSchema = z.object({ currentPassword: z.string().min(1), newPassword:
 
 router.post('/register', asyncHandler(async (req, res) => {
   const body = req.body ?? {};
-  if (body.accountType && body.accountType !== 'BUSINESS') {
-    throw AppError.badRequest('GawJaay est réservé aux commerçants disposant d’une boutique de quartier.');
+  if (body.accountType === 'INDIVIDUAL') {
+    throw AppError.badRequest('Les vendeurs ambulants et particuliers vendeurs ne sont pas acceptés. Choisissez « Acheteur » pour commander.');
   }
   const input = registerSchema.parse(body);
   const result = await auth.register(input);
