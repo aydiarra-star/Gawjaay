@@ -111,7 +111,7 @@ jobs:
           echo "Restore drill passed: $TABLES tables, $MIGRATIONS migrations."
 
       - name: Keep a monthly encrypted recovery point
-        if: success() && format('{0}', steps.date.outputs.day) == '01'
+        if: success() && steps.date.outputs.day == '01'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
