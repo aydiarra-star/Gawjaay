@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { isTest } from '../config/env.js';
 import * as auth from '../services/auth.service.js';
+import { authenticate } from '../middleware/auth.js';
 
 const router = Router();
 
