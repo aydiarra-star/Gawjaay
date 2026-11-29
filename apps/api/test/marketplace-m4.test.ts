@@ -28,10 +28,7 @@ async function createBuyer(prefix = 'buyer') {
     email,
     password: 'Password123!',
     fullName: `Acheteur ${prefix}`,
-    organizationName: `OrgAcheteur ${prefix}`,
-    storeName: `StoreAcheteur ${prefix}`,
-    region: 'Dakar',
-    city: 'Dakar',
+    accountType: 'CUSTOMER',
   });
   expect(res.status).toBe(201);
   return { token: res.body.accessToken as string, userId: res.body.user.id as string, email };
