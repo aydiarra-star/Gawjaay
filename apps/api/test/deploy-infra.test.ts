@@ -88,6 +88,13 @@ describe('préparation de la base (scripts/db-migrate.mjs)', () => {
   });
 });
 
+describe('sonde Render et base serverless', () => {
+  it('utilise une liveness sans SQL pour ne pas empêcher Neon de suspendre son compute', () => {
+    expect(appSource).toMatch(/app\.get\('\/api\/v1\/health\/live'/);
+    expect(renderYaml).toMatch(/healthCheckPath:\s*\/api\/v1\/health\/live/);
+  });
+});
+
 describe('client Prisma (scripts/verify-prisma-client.mjs)', () => {
   it('échoue quand le client est absent, périmé ou incohérent', () => {
     expect(verifyClient).toMatch(/client Prisma absent/);
