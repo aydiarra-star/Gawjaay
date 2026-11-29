@@ -57,11 +57,6 @@ services:
         value: disabled
       - key: APP_PUBLIC_URL
         value: https://aydiarra-star.github.io/Gawjaay
-      # Envoi transactionnel : clés fournies dans Render après validation du domaine Resend.
-      - key: RESEND_API_KEY
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
