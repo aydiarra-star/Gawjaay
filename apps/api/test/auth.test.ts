@@ -105,6 +105,7 @@ describe('auth', () => {
 
     const forgot = await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.test' });
     expect(forgot.status).toBe(200);
+    expect(forgot.body.message).toContain('Si un compte correspond');
     const token = forgot.body.devToken;
     expect(token).toBeTruthy();
 
@@ -116,6 +117,34 @@ describe('auth', () => {
 
     const reuse = await request(app).post('/api/v1/auth/reset-password').send({ token, password: 'OtherPassword123!' });
     expect(reuse.status).toBe(400);
+  });
+
+  it('invalide les anciens liens lorsqu’une nouvelle demande de récupération est faite', async () => {
+    await request(app).post('/api/v1/auth/register').send({
+      email: 'reset-rotation@example.test',
+      password: 'Password123!',
+      fullName: 'Owner Test',
+      organizationName: 'Org A',
+      storeName: 'Store A',
+    });
+
+    const first = await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset-rotation@example.test' });
+    const second = await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset-rotation@example.test' });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.body.devToken).not.toBe(second.body.devToken);
+
+    const stale = await request(app).post('/api/v1/auth/reset-password').send({
+      token: first.body.devToken,
+      password: 'NewPassword123!',
+    });
+    expect(stale.status).toBe(400);
+
+    const current = await request(app).post('/api/v1/auth/reset-password').send({
+      token: second.body.devToken,
+      password: 'NewPassword123!',
+    });
+    expect(current.status).toBe(200);
   });
 
   it('protège les routes authentifiées sans jeton', async () => {

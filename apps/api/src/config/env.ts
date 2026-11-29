@@ -19,6 +19,9 @@ const schema = z.object({
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   APP_PUBLIC_URL: z.string().url().optional(),
+  // Envoi transactionnel des liens de récupération via l'API HTTPS Resend.
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
 });
 
 export type Env = z.infer<typeof schema>;

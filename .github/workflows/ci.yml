@@ -46,3 +46,20 @@ jobs:
 
       - name: Verify generated frontend bundle
         run: npm run verify:bundle -w @gawjaay/web
+
+      - name: Prepare isolated SQLite database for browser tests
+        run: npm run db:push -w @gawjaay/api
+        env:
+          DATABASE_PROVIDER: sqlite
+          DATABASE_URL: file:./dev.db
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build frontend for local E2E
+        run: npm run build:e2e -w @gawjaay/web
+        env:
+          VITE_API_URL: http://localhost:4000/api/v1
+
+      - name: Run desktop and mobile end-to-end tests
+        run: npm run test:e2e

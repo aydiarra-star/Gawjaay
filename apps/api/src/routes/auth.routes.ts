@@ -129,7 +129,11 @@ router.post('/logout', asyncHandler(async (req, res) => {
 router.post('/forgot-password', loginLimiter, asyncHandler(async (req, res) => {
   const input = forgotSchema.parse(req.body);
   const result = await auth.requestPasswordReset(input.email);
-  res.json({ ok: true, ...(result.token ? { devToken: result.token } : {}) });
+  res.json({
+    ok: true,
+    message: 'Si un compte correspond à cette adresse, un lien de récupération lui sera envoyé.',
+    ...(isTest && result.token ? { devToken: result.token } : {}),
+  });
 }));
 
 router.post('/reset-password', asyncHandler(async (req, res) => {
