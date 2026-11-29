@@ -33,6 +33,7 @@ import phoneRoutes from './routes/phone.routes.js';
 import sellerRoutes from './routes/sellers.routes.js';
 import listingRoutes from './routes/listings.routes.js';
 import flashOfferRoutes from './routes/flash-offers.routes.js';
+import internalBackupRoutes from './routes/internal-backup.routes.js';
 import { stripeWebhookHandler } from './routes/payments.routes.js';
 
 /** Corps de la sonde de disponibilité : statut du service + état de la base. */
@@ -126,6 +127,7 @@ export function createApp() {
   app.use('/api/v1/sellers', sellerRoutes);
   app.use('/api/v1/listings', listingRoutes);
   app.use('/api/v1/flash-offers', flashOfferRoutes);
+  app.use('/api/v1/internal/backups', internalBackupRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
