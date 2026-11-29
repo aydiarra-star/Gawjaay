@@ -5,6 +5,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { isTest } from '../config/env.js';
 import * as auth from '../services/auth.service.js';
 import { authenticate } from '../middleware/auth.js';
+import { AppError } from '../lib/errors.js';
 
 const router = Router();
 
@@ -26,10 +27,8 @@ const password = z
 /**
  * Un champ de formulaire laissé vide est envoyé en chaîne vide par le navigateur
  * (et non absent du JSON). Il doit être traité comme « non fourni » : sans cette
- * normalisation, l'inscription d'un compte « particulier » — dont le formulaire
- * n'affiche ni entreprise ni boutique — était rejetée en 400 (« Données
- * invalides ») parce que deux chaînes vides violaient `min(2)`. Le compte
- * n'était donc jamais créé.
+ * normalisation, l'inscription d'un compte boutique envoyait des chaînes vides pour les champs
+ * facultatifs ; elles sont normalisées en « non fourni » avant validation.
  */
 function emptyToUndefined(value: unknown): unknown {
   return typeof value === 'string' && value.trim() === '' ? undefined : value;
@@ -76,9 +75,9 @@ const registerSchema = z.object({
     .max(120, 'Le nom complet ne doit pas dépasser 120 caractères'),
   phone: optionalText(30, 'Le téléphone'),
   accountType: z
-    .enum(['BUSINESS', 'INDIVIDUAL'], {
+    .enum(['BUSINESS'], {
       required_error: 'Le type de compte est obligatoire',
-      invalid_type_error: 'Type de compte invalide (attendu : BUSINESS ou INDIVIDUAL)',
+      invalid_type_error: 'GawJaay est réservé aux commerçants disposant d’une boutique de quartier.',
     })
     .default('BUSINESS'),
   organizationName: optionalName("Le nom de l'entreprise"),
@@ -97,7 +96,11 @@ const resetSchema = z.object({ token: z.string().min(10), password });
 const changeSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
 router.post('/register', asyncHandler(async (req, res) => {
-  const input = registerSchema.parse(req.body ?? {});
+  const body = req.body ?? {};
+  if (body.accountType && body.accountType !== 'BUSINESS') {
+    throw AppError.badRequest('GawJaay est réservé aux commerçants disposant d’une boutique de quartier.');
+  }
+  const input = registerSchema.parse(body);
   const result = await auth.register(input);
   setRefreshCookie(res, result.refreshToken);
   res.status(201).json(result);

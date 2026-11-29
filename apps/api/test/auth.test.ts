@@ -194,48 +194,17 @@ describe('auth', () => {
   });
 
 
-  /**
-   * Régression : le formulaire d'inscription envoie les champs facultatifs
-   * laissés vides sous forme de chaînes vides (et non de clés absentes).
-   * Un compte « particulier » n'affiche ni entreprise ni boutique : ces chaînes
-   * vides violaient `min(2)` et l'inscription échouait en 400 — le compte
-   * n'était jamais créé. Ce test utilise exactement le payload du formulaire.
-   */
-  it('inscrit un compte particulier avec les champs entreprise/boutique vides (formulaire réel)', async () => {
+  it('refuse les comptes particuliers et vendeurs ambulants', async () => {
     const res = await request(app).post('/api/v1/auth/register').send({
       accountType: 'INDIVIDUAL',
-      email: 'particulier@example.test',
+      email: 'ambulant@example.test',
       password: 'Password123!',
       fullName: 'Awa Ndiaye',
-      phone: '',
-      organizationName: '',
-      storeName: '',
       region: 'Dakar',
-      city: '',
     });
-
-    expect(res.status).toBe(201);
-    expect(res.body.organization).toBeNull();
-    expect(res.body.store).toBeNull();
-    expect(res.body.seller).toMatchObject({ sellerType: 'INDIVIDUAL' });
-    expect(res.body.accessToken).toBeTruthy();
-
-    // Le compte et le profil vendeur existent réellement en base.
-    const user = await prisma.user.findUnique({ where: { email: 'particulier@example.test' } });
-    expect(user).not.toBeNull();
-    const seller = await prisma.sellerProfile.findUnique({ where: { userId: user!.id } });
-    expect(seller?.sellerType).toBe('INDIVIDUAL');
-    expect(seller?.organizationId).toBeNull();
-
-    // Aucun téléphone inventé : la chaîne vide devient « non fourni ».
-    expect(user!.phone).toBeNull();
-
-    // Le compte créé peut se connecter et retrouver son profil vendeur.
-    const login = await request(app).post('/api/v1/auth/login').send({ email: 'particulier@example.test', password: 'Password123!' });
-    expect(login.status).toBe(200);
-    const sellers = await request(app).get('/api/v1/sellers').set('Authorization', `Bearer ${login.body.accessToken}`);
-    expect(sellers.status).toBe(200);
-    expect(sellers.body.sellers).toHaveLength(1);
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toContain('GawJaay est réservé aux commerçants');
+    expect(await prisma.user.findUnique({ where: { email: 'ambulant@example.test' } })).toBeNull();
   });
 
   it('normalise les champs facultatifs vides d’un compte boutique', async () => {
