@@ -1,13 +1,7 @@
 import { Pool } from '@neondatabase/serverless';
 import { attachDatabasePool } from '@neon/functions';
 import { parseTriggerDelivery } from '@neon/functions/triggers';
-import {
-  DeleteObjectsCommand,
-  GetObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
+import { createHash, createHmac } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 
 const BUCKET = 'gawjaay-backups';
@@ -17,29 +11,70 @@ const MAX_SINGLE_BACKUP_BYTES = 800 * 1024 * 1024;
 const MAX_BACKUPS = 14;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, idleTimeoutMillis: 10_000 });
 attachDatabasePool(pool);
-const s3 = new S3Client({
-  endpoint: process.env.AWS_ENDPOINT_URL_S3,
-  region: process.env.AWS_REGION,
-  forcePathStyle: true,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-  },
-});
+const s3Endpoint = process.env.AWS_ENDPOINT_URL_S3;
+const s3Region = process.env.AWS_REGION;
+const s3AccessKey = process.env.AWS_ACCESS_KEY_ID;
+const s3SecretKey = process.env.AWS_SECRET_ACCESS_KEY;
+const awsEncode = (value) => encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
+function signingKey(date) {
+  const dateKey = hmac(`AWS4${s3SecretKey}`, date);
+  const regionKey = hmac(dateKey, s3Region);
+  const serviceKey = hmac(regionKey, 's3');
+  return hmac(serviceKey, 'aws4_request');
+}
+async function s3Request(method, key = '', query = {}, body = undefined, contentType = undefined) {
+  if (!s3Endpoint || !s3Region || !s3AccessKey || !s3SecretKey) throw new Error('Neon Object Storage credentials are not injected into this function.');
+  const url = new URL(s3Endpoint);
+  const suffix = [BUCKET, ...key.split('/').filter(Boolean)].map(awsEncode).join('/');
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/${suffix}`;
+  for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+  const canonicalQuery = [...url.searchParams.entries()].map(([k, v]) => [awsEncode(k), awsEncode(v)]).sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])).map(([k, v]) => `${k}=${v}`).join('&');
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const date = amzDate.slice(0, 8);
+  const payloadHash = sha256(body ?? '');
+  const headers = { host: url.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
+  if (contentType) headers['content-type'] = contentType;
+  const signedHeaders = Object.keys(headers).sort().join(';');
+  const canonicalHeaders = Object.keys(headers).sort().map((name) => `${name}:${String(headers[name]).trim()}\n`).join('');
+  const canonicalRequest = [method, url.pathname, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].join('\n');
+  const scope = `${date}/${s3Region}/s3/aws4_request`;
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${sha256(canonicalRequest)}`;
+  const signature = createHmac('sha256', signingKey(date)).update(stringToSign).digest('hex');
+  const authorization = `AWS4-HMAC-SHA256 Credential=${s3AccessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const response = await fetch(url, { method, headers: { ...headers, authorization }, body });
+  if (!response.ok) throw new Error(`Neon Object Storage ${method} failed (HTTP ${response.status}).`);
+  return response;
+}
+function decodeXml(value) {
+  return value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+}
 
 const quote = (identifier) => `"${String(identifier).replaceAll('"', '""')}"`;
 
 async function listObjects() {
   const objects = [];
-  let ContinuationToken;
+  let continuation;
   do {
-    const page = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: PREFIX, ContinuationToken }));
-    objects.push(...(page.Contents ?? []));
-    ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (ContinuationToken);
+    const query = { 'list-type': '2', prefix: PREFIX };
+    if (continuation) query['continuation-token'] = continuation;
+    const xml = await (await s3Request('GET', '', query)).text();
+    for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const block = match[1];
+      const key = block.match(/<Key>([\s\S]*?)<\/Key>/)?.[1];
+      if (!key) continue;
+      objects.push({
+        Key: decodeXml(key),
+        Size: Number(block.match(/<Size>(\d+)<\/Size>/)?.[1] ?? 0),
+        LastModified: block.match(/<LastModified>([\s\S]*?)<\/LastModified>/)?.[1] ?? null,
+      });
+    }
+    continuation = decodeXml(xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/)?.[1] ?? '');
+  } while (continuation);
   return objects;
 }
-
 async function pruneAfterUpload() {
   const objects = (await listObjects()).sort((a, b) => new Date(a.LastModified ?? 0) - new Date(b.LastModified ?? 0));
   let total = objects.reduce((sum, object) => sum + (object.Size ?? 0), 0);
@@ -51,8 +86,7 @@ async function pruneAfterUpload() {
   }
   if (total > MAX_BACKUP_BYTES) throw new Error('Free object-storage backup budget (3.5 GiB) would be exceeded.');
   if (remove.length) {
-    const result = await s3.send(new DeleteObjectsCommand({ Bucket: BUCKET, Delete: { Objects: remove, Quiet: true } }));
-    if (result.Errors?.length) throw new Error('One or more expired backups could not be pruned.');
+    for (const object of remove) await s3Request('DELETE', object.Key);
   }
   return { retained: objects.length, retainedBytes: total, pruned: remove.length };
 }
@@ -90,14 +124,7 @@ async function createBackup(scheduledAt) {
     await client.query('COMMIT');
     transactionOpen = false;
     const key = `${PREFIX}${new Date(scheduledAt).toISOString().replaceAll(':', '-').replaceAll('.', '-')}.json.gz`;
-    await s3.send(new PutObjectCommand({
-      Bucket: BUCKET,
-      Key: key,
-      Body: body,
-      ContentLength: body.byteLength,
-      ContentType: 'application/gzip',
-      Metadata: { format: backup.format, tables: String(Object.keys(tables).length) },
-    }));
+    await s3Request('PUT', key, {}, body, 'application/gzip');
     const retention = await pruneAfterUpload();
     return { key, bytes: body.byteLength, tables: Object.keys(tables).length, migrations: migrations.rows.length, retention };
   } catch (error) {
@@ -135,10 +162,8 @@ function orderTables(names, foreignKeys) {
 
 async function restoreBackup(key) {
   if (!key || !key.startsWith(PREFIX) || !key.endsWith('.json.gz')) throw new Error('A valid daily backup key is required.');
-  const object = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
-  const chunks = [];
-  for await (const chunk of object.Body) chunks.push(Buffer.from(chunk));
-  const backup = JSON.parse(gunzipSync(Buffer.concat(chunks)).toString('utf8'));
+  const object = await s3Request('GET', key);
+  const backup = JSON.parse(gunzipSync(Buffer.from(await object.arrayBuffer())).toString('utf8'));
   if (backup.format !== 'gawjaay-postgres-json-v1' || backup.database !== 'gawjaay' || backup.schema !== 'public') {
     throw new Error('Backup format or database identity is invalid.');
   }
