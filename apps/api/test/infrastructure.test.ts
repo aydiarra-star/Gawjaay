@@ -7,6 +7,13 @@ import { app } from './helpers.js';
  * health check (utilisé par l'hébergeur) et CORS (frontend GitHub Pages).
  */
 describe('infrastructure', () => {
+  it('GET /api/v1/health/live répond sans exposer ni interroger la base', async () => {
+    const res = await request(app).get('/api/v1/health/live');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.body.database).toBeUndefined();
+  });
+
   it('GET /api/v1/health répond 200 avec un statut ok et un horodatage', async () => {
     const res = await request(app).get('/api/v1/health');
     expect(res.status).toBe(200);
