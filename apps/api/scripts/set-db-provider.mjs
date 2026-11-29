@@ -38,20 +38,20 @@ if (!datasourceRe.test(schema)) {
 
 let updated = schema.replace(datasourceRe, `$1"${provider}"`);
 
-const datasourceBlockRe = /(datasource\\s+\\w+\\s*\\{)([^}]*)(\\})/s;
+const datasourceBlockRe = /(datasource\s+\w+\s*\{)([^}]*)(\})/s;
 const datasourceMatch = updated.match(datasourceBlockRe);
 if (!datasourceMatch) {
   console.error('Bloc datasource Prisma introuvable.');
   process.exit(1);
 }
-let datasourceBody = datasourceMatch[2].replace(/^\\s*directUrl\\s*=.*\\r?\\n?/gm, '');
+let datasourceBody = datasourceMatch[2].replace(/^\s*directUrl\s*=.*\r?\n?/gm, '');
 if (provider === 'postgresql') {
-  const urlLine = /(\\n\\s*url\\s*=\\s*env\\("DATABASE_URL"\\)\\s*)/;
+  const urlLine = /(\n\s*url\s*=\s*env\("DATABASE_URL"\)\s*)/;
   if (!urlLine.test(datasourceBody)) {
     console.error('Ligne url = env("DATABASE_URL") introuvable dans datasource.');
     process.exit(1);
   }
-  datasourceBody = datasourceBody.replace(urlLine, `$1\\n  directUrl = env("DATABASE_URL_UNPOOLED")`);
+  datasourceBody = datasourceBody.replace(urlLine, `$1\n  directUrl = env("DATABASE_URL_UNPOOLED")`);
 }
 updated = updated.replace(datasourceBlockRe, `$1${datasourceBody}$3`);
 if (updated === schema) {
