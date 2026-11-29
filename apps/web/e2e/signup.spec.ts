@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
  * Parcours d'inscription complet, exercé via l'interface réelle contre l'API
  * réelle (desktop ET mobile).
  *
- * Ces tests couvrent la régression bloquante : le formulaire « Particulier »
+ * Ces tests couvrent la régression bloquante : le formulaire « Bana-bana / ambulant »
  * n'affiche ni entreprise ni boutique, mais envoyait ces deux champs en chaînes
  * vides ; la validation serveur (`min(2)`) refusait alors la requête en 400 et
  * le compte n'était jamais créé — sans message exploitable pour l'utilisateur.
@@ -17,13 +17,13 @@ function unique(prefix: string): string {
 }
 
 test.describe('inscription — parcours complet', () => {
-  test('compte particulier : le compte est réellement créé et l’espace vendeur s’ouvre', async ({ page }) => {
-    const email = unique('particulier');
+  test('vendeur bana-bana : le compte est réellement créé et l’espace vendeur s’ouvre', async ({ page }) => {
+    const email = unique('ambulant');
 
     await page.goto('/register');
 
-    // Profil « particulier » : ni entreprise ni boutique ne sont demandées.
-    await page.getByRole('button', { name: 'Particulier' }).click();
+    // Profil « bana-bana / ambulant » : ni entreprise ni boutique ne sont demandées.
+    await page.getByRole('button', { name: 'Bana-bana / ambulant' }).click();
     await expect(page.getByLabel("Nom de l'entreprise")).toBeHidden();
 
     await page.getByLabel('Nom complet').fill('Awa Ndiaye');
@@ -35,7 +35,7 @@ test.describe('inscription — parcours complet', () => {
 
     // Redirection vers l'espace vendeur + confirmation de création de compte.
     await expect(page).toHaveURL(/\/seller$/);
-    await expect(page.getByText('Votre compte particulier est créé.')).toBeVisible();
+    await expect(page.getByText('Votre espace commerçant ambulant est créé.')).toBeVisible();
     await expect(page.getByText('Mon espace vendeur')).toBeVisible();
     // Aucun message d'échec, aucune donnée fictive : le compte neuf n'a aucune annonce.
     await expect(page.getByText('Aucune annonce pour le moment.')).toBeVisible();
@@ -100,7 +100,7 @@ test.describe('inscription — parcours complet', () => {
 
     // Seconde tentative depuis le formulaire, avec le même email.
     await page.goto('/register');
-    await page.getByRole('button', { name: 'Particulier' }).click();
+    await page.getByRole('button', { name: 'Bana-bana / ambulant' }).click();
     await page.getByLabel('Nom complet').fill('Second Compte');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Mot de passe (8 caractères minimum)').fill('Password123!');

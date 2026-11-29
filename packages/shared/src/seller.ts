@@ -10,7 +10,7 @@ export const SELLER_TYPES = ['INDIVIDUAL', 'MERCHANT', 'BUSINESS'] as const;
 export type SellerType = (typeof SELLER_TYPES)[number];
 
 export const SELLER_TYPE_LABELS: Record<SellerType, string> = {
-  INDIVIDUAL: 'Particulier',
+  INDIVIDUAL: 'Bana-bana / ambulant',
   MERCHANT: 'Commerçant',
   BUSINESS: 'Entreprise',
 };

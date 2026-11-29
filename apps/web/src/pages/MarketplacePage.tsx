@@ -775,7 +775,7 @@ export function MarketplacePage() {
                   <label htmlFor="m-seller">Type de vendeur</label>
                   <select id="m-seller" value={draft.sellerType} onChange={(e) => setDraft({ ...draft, sellerType: e.target.value })}>
                     <option value="">Tous les vendeurs</option>
-                    <option value="INDIVIDUAL">Particulier</option>
+                    <option value="INDIVIDUAL">Bana-bana / ambulant</option>
                     <option value="MERCHANT">Commerçant</option>
                     <option value="BUSINESS">Entreprise</option>
                   </select>

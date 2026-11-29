@@ -12,7 +12,7 @@ interface SignupState {
  * L'état vient de la navigation déclenchée par `RegisterPage` : il n'est affiché
  * que si le serveur a réellement créé le compte (aucun message de réussite
  * inventé). Les deux parcours d'inscription sont couverts : espace de gestion
- * (boutique) et espace vendeur (particulier).
+ * (boutique) et espace vendeur ambulant (bana-bana).
  */
 export function SignupSuccess() {
   const location = useLocation();
@@ -22,7 +22,7 @@ export function SignupSuccess() {
   return (
     <Alert kind="success">
       {state.accountType === 'INDIVIDUAL'
-        ? 'Votre compte particulier est créé. Publiez votre première annonce depuis votre espace vendeur.'
+        ? 'Votre espace commerçant ambulant est créé. Ajoutez vos articles et gérez vos annonces depuis votre espace vendeur.'
         : 'Votre compte est créé : votre boutique est prête. Ajoutez vos produits pour commencer à vendre.'}
     </Alert>
   );

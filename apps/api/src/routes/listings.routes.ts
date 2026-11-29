@@ -32,7 +32,7 @@ const createSchema = z.object({
   productId: z.string().optional(),
   variantId: z.string().optional(),
   storeId: z.string().optional(),
-  // Particulier : article hors catalogue, prix/quantité explicites.
+  // Vendeur ambulant : article hors catalogue, prix/quantité explicites.
   price: z.number().int().positive().optional(),
   quantity: z.number().int().nonnegative().optional(),
 });
@@ -98,7 +98,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
  *  - MERCHANT/BUSINESS : doit référencer un produit réel de SON organisation
  *    (isolation vérifiée serveur) ; prix/quantité proviennent des sources
  *    existantes et NE DOIVENT PAS être fournis (sinon second prix/stock).
- *  - INDIVIDUAL : article hors catalogue ; prix et quantité explicites requis.
+ *  - INDIVIDUAL (bana-bana/ambulant) : article hors catalogue ; prix et quantité explicites requis.
  */
 router.post('/', asyncHandler(async (req, res) => {
   if (!req.user) throw AppError.unauthorized();
@@ -144,7 +144,7 @@ router.post('/', asyncHandler(async (req, res) => {
       throw AppError.badRequest('Une annonce particulier ne référence pas le catalogue d\'une organisation.');
     }
     if (input.price == null || input.quantity == null) {
-      throw AppError.badRequest('Une annonce particulier exige un prix et une quantité explicites.');
+      throw AppError.badRequest('Une annonce ambulant exige un prix et une quantité explicites.');
     }
     price = input.price;
     quantity = input.quantity;
