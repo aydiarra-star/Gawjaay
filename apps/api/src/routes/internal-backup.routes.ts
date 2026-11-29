@@ -55,12 +55,17 @@ router.post('/export', asyncHandler(async (req, res) => {
     'Cache-Control': 'no-store',
   });
 
+  let settled = false;
   dump.stdout.pipe(res, { end: false });
   dump.on('error', () => {
+    if (settled) return;
+    settled = true;
     if (!res.headersSent) res.status(503).json({ error: { code: 'BACKUP_FAILED', message: 'Export PostgreSQL indisponible.' } });
     else res.destroy();
   });
   dump.on('close', (code) => {
+    if (settled) return;
+    settled = true;
     if (code === 0) res.end();
     else if (!res.headersSent) res.status(503).json({ error: { code: 'BACKUP_FAILED', message: 'Export PostgreSQL indisponible.' } });
     else res.destroy();
@@ -128,7 +133,7 @@ router.post('/decrypt', asyncHandler(async (req, res) => {
     await writeFile(privateKeyPath, env.BACKUP_RSA_PRIVATE_KEY, { mode: 0o600 });
     await execFileAsync('openssl', [
       'pkeyutl', '-decrypt', '-inkey', privateKeyPath, '-in', keyEncryptedPath, '-out', aesKeyPath,
-      '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256',
+      '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256', '-pkeyopt', 'rsa_mgf1_md:sha256',
     ], { timeout: 30_000 });
 
     const keyMaterial = await readFile(aesKeyPath);
