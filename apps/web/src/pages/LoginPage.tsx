@@ -19,9 +19,9 @@ export function LoginPage() {
     setError(null);
     setBusy(true);
     try {
-      await login(email, password);
+      const hasOrganization = await login(email, password);
       const from = (location.state as { from?: string } | null)?.from;
-      navigate(from ?? '/app');
+      navigate(from ?? (hasOrganization ? '/app' : '/marketplace'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Connexion impossible');
     } finally {
