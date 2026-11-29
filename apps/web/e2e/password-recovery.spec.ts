@@ -15,6 +15,9 @@ test('récupération du mot de passe de bout en bout', async ({ page }) => {
   expect(registration.status()).toBe(201);
 
   let resetToken = '';
+  await page.goto('/reset-password');
+  await expect(page.getByText('Ce lien de récupération est incomplet. Demandez un nouveau lien depuis la page de connexion.')).toBeVisible();
+
   await page.route('**/api/v1/auth/forgot-password', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
