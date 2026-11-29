@@ -100,7 +100,7 @@ api.gawjaay.sn {
 ```
 
 Le conteneur écoute sur `0.0.0.0:$PORT` (via `HOST`/`PORT`) et expose
-`GET /api/v1/health` pour les sondes de disponibilité.
+`GET /api/v1/health/live` pour la liveness de l'hébergeur et `GET /api/v1/health` pour l'état PostgreSQL complet pour les sondes de disponibilité.
 
 ## 3. Connecter le frontend (GitHub Pages)
 
