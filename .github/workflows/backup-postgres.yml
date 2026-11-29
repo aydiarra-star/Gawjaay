@@ -45,6 +45,10 @@ jobs:
           sudo apt-get install -y postgresql-client-16
           pg_restore --version | grep -q 'PostgreSQL) 16'
 
+      - name: Determine UTC backup date
+        id: date
+        run: echo "day=$(date -u +%d)" >> "$GITHUB_OUTPUT"
+
       - name: Export and encrypt production database
         shell: bash
         run: |
