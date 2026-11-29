@@ -77,7 +77,7 @@ async function loginAs(page: import('@playwright/test').Page, email: string) {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mot de passe').fill('Password123!');
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/marketplace$/);
 }
 
 test.describe('marketplace M4 — parcours acheteur', () => {
@@ -98,10 +98,7 @@ test.describe('marketplace M4 — parcours acheteur', () => {
         email: buyerEmail,
         password: 'Password123!',
         fullName: 'Acheteur M4',
-        organizationName: `Org Acheteur ${unique}`,
-        storeName: `Store Acheteur ${unique}`,
-        region: 'Dakar',
-        city: 'Dakar',
+        accountType: 'CUSTOMER',
       },
     });
     expect(reg.ok()).toBeTruthy();

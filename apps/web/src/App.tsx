@@ -29,7 +29,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function RequireAuth({ children }: { children: JSX.Element }) {
-  const { user, loading } = useAuth();
+  const { user, loading, organizations } = useAuth();
   if (loading) {
     return (
       <div className="center-page">
@@ -38,6 +38,7 @@ function RequireAuth({ children }: { children: JSX.Element }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (organizations.length === 0) return <Navigate to="/marketplace" replace />;
   return children;
 }
 

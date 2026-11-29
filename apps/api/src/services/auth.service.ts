@@ -10,7 +10,7 @@ export interface RegisterInput {
   password: string;
   fullName: string;
   phone?: string;
-  accountType: 'BUSINESS';
+  accountType: 'BUSINESS' | 'CUSTOMER';
   organizationName?: string;
   storeName?: string;
   region?: string;
@@ -51,6 +51,10 @@ export async function register(input: RegisterInput) {
     const user = await tx.user.create({
       data: { email, passwordHash, fullName: input.fullName.trim(), phone: input.phone ?? null },
     });
+
+    if (input.accountType === 'CUSTOMER') {
+      return { user, organization: null, store: null, seller: null };
+    }
 
     if (!input.organizationName || !input.storeName) {
       throw AppError.badRequest('Le nom de l’entreprise et de la boutique sont requis pour un compte boutique.');

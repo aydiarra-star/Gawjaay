@@ -13,7 +13,7 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
 
     await page.goto('/register');
     await expect(page.getByRole('heading', { name: 'Créer ma boutique' })).toBeVisible();
-    await expect(page.getByText('GawJaay est exclusivement réservé aux commerçants disposant d’une boutique de quartier.')).toBeVisible();
+    await expect(page.getByText('GawJaay accueille les boutiques de quartier comme vendeurs. Les acheteurs peuvent créer un compte uniquement pour commander.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Bana-bana|ambulant/i })).toHaveCount(0);
 
     await page.getByLabel('Nom complet').fill('Moussa Diop');
@@ -33,6 +33,23 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
     await expect(page.getByText("Chiffre d'affaires").first()).toBeVisible();
   });
 
+  test('inscription acheteur : aucun faux commerce ni profil vendeur', async ({ page }) => {
+    const email = unique('acheteur');
+    await page.goto('/register');
+    await page.getByRole('button', { name: 'Acheteur' }).click();
+    await expect(page.getByRole('heading', { name: 'Créer mon compte acheteur' })).toBeVisible();
+    await expect(page.getByLabel("Nom de l'entreprise")).toHaveCount(0);
+    await expect(page.getByLabel('Nom de la boutique')).toHaveCount(0);
+
+    await page.getByLabel('Nom complet').fill('Awa Acheteuse');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Mot de passe (8 caractères minimum)').fill('Password123!');
+    await page.getByRole('button', { name: 'Créer mon compte acheteur' }).click();
+
+    await expect(page).toHaveURL(/\/marketplace$/);
+    await expect(page.getByText('Votre compte acheteur est créé.')).toBeVisible();
+  });
+
   test('l’API refuse les comptes particuliers et ambulants', async ({ page }) => {
     const email = unique('ambulant');
     const response = await page.request.post(`${API}/auth/register`, {
@@ -46,7 +63,7 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
     });
     expect(response.status()).toBe(400);
     const body = await response.json();
-    expect(body.error.message).toContain('GawJaay est réservé aux commerçants');
+    expect(body.error.message).toContain('vendeurs ambulants');
     const login = await page.request.post(`${API}/auth/login`, { data: { email, password: 'Password123!' } });
     expect(login.status()).toBe(401);
   });

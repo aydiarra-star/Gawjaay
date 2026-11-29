@@ -37,7 +37,7 @@ export function RegisterPage() {
     email: '',
     phone: '',
     password: '',
-    accountType: 'BUSINESS' as const,
+    accountType: 'BUSINESS' as 'BUSINESS' | 'CUSTOMER',
     organizationName: '',
     storeName: '',
     region: 'Dakar',
@@ -65,8 +65,10 @@ export function RegisterPage() {
     if (!form.email.trim()) errs.email = "L'adresse email est obligatoire.";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errs.email = 'Adresse email invalide.';
     if (form.password.length < 8) errs.password = 'Le mot de passe doit contenir au moins 8 caractères.';
-    if (form.organizationName.trim().length < 2) errs.organizationName = "Le nom de l'entreprise doit contenir au moins 2 caractères.";
-    if (form.storeName.trim().length < 2) errs.storeName = 'Le nom de la boutique doit contenir au moins 2 caractères.';
+    if (form.accountType === 'BUSINESS') {
+      if (form.organizationName.trim().length < 2) errs.organizationName = "Le nom de l'entreprise doit contenir au moins 2 caractères.";
+      if (form.storeName.trim().length < 2) errs.storeName = 'Le nom de la boutique doit contenir au moins 2 caractères.';
+    }
     return errs;
   }
 
@@ -122,14 +124,20 @@ export function RegisterPage() {
         fullName: form.fullName.trim(),
         // Les champs facultatifs vides ne sont pas envoyés (chaîne vide ≠ valeur).
         ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
-        organizationName: form.organizationName.trim(),
-        storeName: form.storeName.trim(),
-        ...(form.region ? { region: form.region } : {}),
-        ...(form.city.trim() ? { city: form.city.trim() } : {}),
+        ...(form.accountType === 'BUSINESS'
+          ? {
+              organizationName: form.organizationName.trim(),
+              storeName: form.storeName.trim(),
+              ...(form.region ? { region: form.region } : {}),
+              ...(form.city.trim() ? { city: form.city.trim() } : {}),
+            }
+          : {}),
       });
       // Compte réellement créé : on redirige vers l'espace du compte choisi et on
       // affiche une confirmation de création.
-      navigate('/app', { state: { accountCreated: true, accountType: 'BUSINESS' } });
+      navigate(form.accountType === 'CUSTOMER' ? '/marketplace' : '/app', {
+        state: { accountCreated: true, accountType: form.accountType },
+      });
     } catch (err) {
       if (err instanceof ApiError) {
         setFieldErrors(fieldErrorsFrom(err));
@@ -164,10 +172,18 @@ export function RegisterPage() {
           Gaw<span>Jaay</span>
         </Link>
         <div className="card" style={{ padding: 28 }}>
-          <h1>Créer ma boutique</h1>
+          <h1>{form.accountType === 'CUSTOMER' ? 'Créer mon compte acheteur' : 'Créer ma boutique'}</h1>
           <p className="muted small" style={{ marginBottom: 20 }}>
-            GawJaay est exclusivement réservé aux commerçants disposant d’une boutique de quartier.
+            GawJaay accueille les boutiques de quartier comme vendeurs. Les acheteurs peuvent créer un compte uniquement pour commander.
           </p>
+          <div className="row" style={{ gap: 8, marginBottom: 20 }}>
+            <button type="button" className={`btn btn-sm ${form.accountType === 'BUSINESS' ? '' : 'btn-secondary'}`} onClick={() => setForm((v) => ({ ...v, accountType: 'BUSINESS' }))}>
+              Commerçant / boutique
+            </button>
+            <button type="button" className={`btn btn-sm ${form.accountType === 'CUSTOMER' ? '' : 'btn-secondary'}`} onClick={() => setForm((v) => ({ ...v, accountType: 'CUSTOMER' }))}>
+              Acheteur
+            </button>
+          </div>
           {error && <Alert kind="error">{error}</Alert>}
 
           <form onSubmit={onSubmit} noValidate>
@@ -225,7 +241,9 @@ export function RegisterPage() {
               {fieldError('password')}
             </div>
 
-            <hr className="divider" />
+            {form.accountType === 'BUSINESS' && (
+              <>
+                <hr className="divider" />
                 <div className="form-row">
                   <div className="field">
                     <label htmlFor="organizationName">Nom de l'entreprise</label>
@@ -252,10 +270,10 @@ export function RegisterPage() {
                     {fieldError('storeName')}
                   </div>
                 </div>
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="region">Région</label>
-                <select
+                <div className="form-row">
+                  <div className="field">
+                    <label htmlFor="region">Région</label>
+                    <select
                   id="region"
                   value={form.region}
                   aria-invalid={invalid('region')}
@@ -267,10 +285,10 @@ export function RegisterPage() {
                       {r.name}
                     </option>
                   ))}
-                </select>
-                {fieldError('region')}
-              </div>
-              <div className="field">
+                    </select>
+                    {fieldError('region')}
+                  </div>
+                  <div className="field">
                 <label htmlFor="city">Ville (optionnel)</label>
                 <input
                   id="city"
@@ -280,11 +298,13 @@ export function RegisterPage() {
                   onChange={(e) => update('city', e.target.value)}
                 />
                 {fieldError('city')}
-              </div>
-            </div>
+                  </div>
+                </div>
+              </>
+            )}
 
             <button className="btn btn-block btn-lg" type="submit" disabled={busy}>
-              {busy ? 'Création…' : 'Créer mon compte'}
+              {busy ? 'Création…' : form.accountType === 'CUSTOMER' ? 'Créer mon compte acheteur' : 'Créer mon compte'}
             </button>
           </form>
           <hr className="divider" />

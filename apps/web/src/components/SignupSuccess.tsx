@@ -3,7 +3,7 @@ import { Alert } from './ui';
 
 interface SignupState {
   accountCreated?: boolean;
-  accountType?: 'BUSINESS';
+  accountType?: 'BUSINESS' | 'CUSTOMER';
 }
 
 /**
@@ -11,7 +11,8 @@ interface SignupState {
  *
  * L'état vient de la navigation déclenchée par `RegisterPage` : il n'est affiché
  * que si le serveur a réellement créé le compte (aucun message de réussite
- * inventé). Le parcours crée une organisation, une boutique et son espace de gestion.
+ * inventé). Le parcours boutique crée une organisation ; le parcours acheteur
+ * crée uniquement un compte client, sans organisation ni profil vendeur.
  */
 export function SignupSuccess() {
   const location = useLocation();
@@ -20,7 +21,9 @@ export function SignupSuccess() {
 
   return (
     <Alert kind="success">
-      Votre compte est créé : votre boutique est prête. Ajoutez vos produits pour commencer à vendre.
+      {state.accountType === 'CUSTOMER'
+        ? 'Votre compte acheteur est créé. Découvrez les boutiques et passez vos commandes sur la marketplace.'
+        : 'Votre compte est créé : votre boutique est prête. Ajoutez vos produits pour commencer à vendre.'}
     </Alert>
   );
 }
