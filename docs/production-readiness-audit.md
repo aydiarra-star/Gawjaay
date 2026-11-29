@@ -1,11 +1,11 @@
 # Audit de préparation à la mise en service — GawJaay
 
 Date : 29 novembre 2026 (Europe/Paris)  
-Commit déployé : `bea08719ea0c2afcba6e2ff5024898424e60117f`
+Commit déployé : `f4cde744d5727d5afa11530a65e83b16b287aba6` (migration Neon, URL directe, liveness et restauration snapshot)
 
 ## Verdict
 
-**GawJaay dispose d'une API en ligne, d'un frontend publié, d'une base Neon migrée et d'un parcours de récupération de mot de passe testé. Le pilote réel reste bloqué par deux dépendances externes : expéditeur email vérifié et sauvegarde hors Neon.** La base Render gratuite qui expire le 29 décembre 2026 n'est plus la base active.
+**GawJaay dispose d'une API en ligne, d'un frontend publié, d'une base Neon migrée et d'un parcours de récupération de mot de passe testé. Le pilote réel reste bloqué par l'expéditeur email vérifié et la première sauvegarde chiffrée hors Neon validée.** La base Render gratuite qui expire le 29 décembre 2026 n'est plus la base active.
 
 ## Architecture actuelle
 
@@ -16,10 +16,10 @@ Commit déployé : `bea08719ea0c2afcba6e2ff5024898424e60117f`
 | Base active | Neon `gawjaay-production`, PostgreSQL 16, région AWS Europe Central (Frankfurt), plan Free. |
 | Capacité Neon Free | 1 GiB de stockage par branche, 100 CU-heures/mois, compute suspendu après 5 minutes par défaut, historique PITR de 6 heures. |
 | Base Render historique | `gawjaay-db`, PostgreSQL 16, Free, Oregon, expiration affichée au 29/12/2026 ; non utilisée après bascule Neon. À conserver temporairement comme secours jusqu'à la fin des vérifications. |
-| Prisma | 7 migrations appliquées avec succès sur Neon ; 33 tables, dont `_prisma_migrations`. |
+| Prisma | 7 migrations appliquées avec succès sur Neon via l'URL directe (non poolée) ; 33 tables, dont `_prisma_migrations`. |
 | Snapshot / restauration | Snapshot manuel `gawjaay-post-migrations-2026-11-29` créé ; restauré sur `gawjaay-restore-drill` ; 33 tables et 7 migrations vérifiées sur la branche restaurée. |
 | Email | Interface et API Resend déployées ; envoi réel en attente de `RESEND_API_KEY` et `EMAIL_FROM` sur un domaine vérifié. |
-| Tests | PR #72 : CI, Commerce, M5 et E2E desktop/mobile réussis. |
+| Tests | PR #72 et PR #74 : CI, Commerce, M5 et E2E desktop/mobile réussis. |
 
 ## Base de données et sauvegardes
 
@@ -28,9 +28,9 @@ Commit déployé : `bea08719ea0c2afcba6e2ff5024898424e60117f`
 - [x] Les sept migrations versionnées ont été appliquées ; aucune migration en attente.
 - [x] Les trente-trois tables attendues ont été vérifiées.
 - [x] Snapshot manuel créé et restauration testée sur une branche isolée ; la structure et l'historique de migrations correspondent.
-- [ ] Ajouter l'URL directe Neon `DATABASE_URL_UNPOOLED` dans Render et la déclarer dans Prisma `directUrl` pour les prochaines migrations et les sauvegardes. Le code est en PR #73.
-- [ ] Mettre en place une sauvegarde chiffrée hors Neon (autre fournisseur ou stockage indépendant) et tester `pg_dump` / `pg_restore`. Un snapshot Neon et le PITR ne constituent pas une copie indépendante.
-- [ ] Exécuter le smoke test public GitHub Actions après fusion de PR #73 ; il doit vérifier le bundle Pages, la configuration runtime et `database.connected=true`, `database.schema=ok`, `database.mode=migrations`.
+- [x] URL directe Neon `DATABASE_URL_UNPOOLED` configurée ; Prisma Migrate utilise l'hôte direct sans suffixe `-pooler`. Le déploiement Render confirme 7 migrations sans erreur.
+- [ ] PR #75 ajoute une sauvegarde quotidienne chiffrée vers les artefacts et Releases GitHub, avec test `pg_dump` / `pg_restore` sur PostgreSQL 16 éphémère. Le workflow doit être fusionné, la clé privée configurée dans Render et le premier run doit réussir avant de lever ce blocage.
+- [ ] Le smoke test public GitHub Actions est configuré pour chaque push sur `main` ; son premier run après PR #75 doit vérifier le bundle Pages, la configuration runtime et `database.connected=true`, `database.schema=ok`, `database.mode=migrations`.
 
 Le plan Free est suffisant pour un pilote très léger et une démonstration ; il n'apporte ni SLA, ni garantie de disponibilité, ni sauvegarde hors fournisseur. La limite de 100 CU-heures et 1 GiB doit être surveillée. L'API Render est encore dans l'Oregon alors que Neon est à Frankfurt : mesurer la latence réelle depuis Dakar et Paris ; ne pas promettre une expérience temps réel avant cette mesure.
 
@@ -59,9 +59,9 @@ Le plan Free est suffisant pour un pilote très léger et une démonstration ; i
 - [x] API Render en ligne après bascule Neon ; migrations confirmées.
 - [x] Frontend Pages configuré vers la bonne URL API.
 - [x] Publication Pages limitée à `main`.
-- [ ] PR #73 : health check hébergeur sans SQL (`/api/v1/health/live`) pour permettre le scale-to-zero Neon.
-- [ ] PR #73 : contrôle public automatique après chaque publication Pages.
-- [ ] PR #73 : séparer URL Neon poolée (trafic API) et directe (migrations/pg_dump).
+- [x] Health check Render/Docker sans SQL (`/api/v1/health/live`) appliqué via sync Blueprint ; les logs confirment 200 en 1 ms et le compute Neon peut s'endormir.
+- [x] Workflow de smoke public déclenché sur chaque push `main` ; premier run à confirmer après fusion PR #75.
+- [x] URL Neon poolée pour l'API et directe pour Prisma Migrate/pg_dump.
 - [ ] Finaliser la politique de confidentialité, conditions d'utilisation, conservation/suppression, support et signalement.
 - [ ] Mesurer la latence depuis Dakar/Paris et tester sur appareils réels / connexions lentes.
 
