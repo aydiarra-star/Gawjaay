@@ -111,7 +111,7 @@ export async function register(input: RegisterInput) {
     user: publicUser(result.user),
     organization: result.organization ? { id: result.organization.id, name: result.organization.name, slug: result.organization.slug } : null,
     store: result.store ? { id: result.store.id, name: result.store.name, slug: result.store.slug } : null,
-    seller: result.seller ? { id: result.seller.id, sellerType: result.seller.sellerType } : null,
+    seller: null,
     ...tokens,
   };
 }
