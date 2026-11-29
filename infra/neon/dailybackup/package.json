@@ -2,5 +2,10 @@
   "name": "gawjaay-neon-daily-backup",
   "private": true,
   "type": "module",
-  "description": "Neon Node.js 24 runtime supplies @neondatabase/serverless, @neon/functions and @aws-sdk/client-s3"
+  "scripts": { "bundle": "esbuild index.mjs --bundle --platform=node --format=esm --minify --outfile=dist/index.mjs" },
+  "dependencies": {
+    "@neon/functions": "^0.11.0",
+    "@neondatabase/serverless": "^1.0.2"
+  },
+  "devDependencies": { "esbuild": "^0.25.12" }
 }
