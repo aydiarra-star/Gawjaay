@@ -161,7 +161,7 @@ describe('sonde de disponibilité', () => {
   });
 
   it('est bien la sonde configurée dans le blueprint Render', () => {
-    expect(renderYaml).toMatch(/healthCheckPath: \/api\/v1\/health/);
+    expect(renderYaml).toMatch(/healthCheckPath:\s*\/api\/v1\/health\/live/);
     expect(renderYaml).toMatch(/value: postgresql/);
   });
 
