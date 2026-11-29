@@ -11,9 +11,9 @@
 #  - Le CLI Prisma n'est plus rétrogradé à la main (`npm i --no-save
 #    prisma@6.1.0`) : il provient du lockfile et reste aligné avec
 #    `@prisma/client` (sinon le client généré est incohérent).
-#  - Au démarrage, `apps/api/docker-entrypoint.sh` génère le client si besoin,
-#    prépare la base (migrations + réparation P3009 + repli db push) et ne
-#    bloque plus le conteneur sur un échec de migration.
+#  - Au démarrage, `apps/api/docker-entrypoint.sh` vérifie le client et prépare
+#    la base. Sur Render, DB_PUSH_FALLBACK=false interdit le db push destructif
+#    et MIGRATIONS_STRICT=true bloque le lancement si les migrations échouent.
 
 # ---------- Étape 1 : build ----------
 FROM node:22-bookworm-slim AS build
