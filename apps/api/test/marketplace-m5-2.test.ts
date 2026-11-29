@@ -116,5 +116,4 @@ describe('M5.2 — profil vendeur public et annonces actives', () => {
     const stored = await prisma.listing.findUnique({ where: { id: a.body.listing.id } });
     expect(stored?.status).toBe('ACTIVE');
   });
-}
 });
