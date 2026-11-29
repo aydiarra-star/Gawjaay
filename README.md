@@ -175,10 +175,12 @@ direct des routes profondes (`/app`, `/marketplace`, `/shop/...`) via `public/40
 restauration de route dans `index.html`.
 
 - **URL publique** : `https://aydiarra-star.github.io/Gawjaay/`
-- **URL de l'API** : écrite dans `config.js` par le workflow GitHub Actions à partir de la variable de dépôt
-  `VITE_API_URL` (Settings → Secrets and variables → Actions → Variables). Le workflow valide
-  l'URL HTTPS publique se terminant par `/api/v1` et échoue si elle est absente ou invalide.
+- **URL de l'API** : écrite dans `config.js` par le workflow GitHub Actions. Celui-ci utilise la variable
+  de dépôt `VITE_API_URL` si elle est définie ; sinon, il utilise l'URL Render configurée comme valeur
+  de repli dans le workflow. Dans les deux cas, l'URL doit être HTTPS, publique et se terminer par
+  `/api/v1`. Une variable définie mais invalide fait échouer la publication.
   Priorité de résolution (voir `apps/web/src/lib/api.ts`) : `config.js` → `VITE_API_URL` injecté au build → repli local (dev).
+  La branche publiée `gh-pages` contient la configuration d'exécution effective dans `config.js`.
 
 **Connecter l'API en une commande** (écrit `config.js`, construit avec le bon `base`, publie sur `gh-pages`) :
 
@@ -214,27 +216,28 @@ managée, avec injection automatique de `DATABASE_URL` et génération des secre
    `npm run connect:api -- https://<service>.onrender.com/api/v1`
    — ou renseigner `apiUrl` dans `apps/web/public/config.js` puis republier.
 
-> L'offre *free* de Render met le service en veille après inactivité et la base gratuite expire
-> après 90 jours. Pour une production durable, utiliser une offre payante.
+> L'offre *free* de Render met le service en veille après inactivité. La base gratuite possède
+> une date d'expiration affichée dans Render : elle ne doit pas être considérée comme un stockage
+> de production durable. Prévoir une sauvegarde et une solution persistante avant cette échéance.
+> Aucun passage à une offre payante ne doit être effectué sans validation explicite.
 
-**Migrations au démarrage (important).** Le conteneur applique ses migrations Prisma avant de
-servir le trafic, dans un ordre non destructif et auto-réparateur
-(`apps/api/scripts/db-migrate.mjs`) :
+**Migrations au démarrage (important).** Le conteneur prépare PostgreSQL avant de lancer
+l'API (`apps/api/scripts/db-migrate.mjs`) :
 
-1. la base répond-elle ? (tentatives espacées — un PostgreSQL managé peut tarder quelques secondes) ;
-2. migration(s) enregistrée(s) **en échec** (erreur Prisma `P3009`, ex. SQL refusé par
-   PostgreSQL) → elles sont marquées « annulées » puis rejouées : c'est ce qui débloque une base
-   restée coincée et empêchait auparavant **tout** déploiement ;
-3. `prisma migrate deploy` (migrations versionnées, additives) ;
-4. en dernier recours, `prisma db push --accept-data-loss` aligne le schéma sur `schema.prisma`
-   et complète l'historique de migrations (`DB_PUSH_FALLBACK=false` pour le désactiver).
+1. la base doit répondre ; sinon le démarrage échoue après les tentatives configurées ;
+2. une base historique sans table de migrations peut recevoir une baseline `0_init` sans exécuter de SQL ;
+3. les migrations précédemment enregistrées en échec sont réconciliées (`migrate resolve --rolled-back`) ;
+4. `prisma migrate deploy` applique les migrations versionnées.
 
-Un **échec de migration ne tue plus le conteneur** : il démarre en mode dégradé, visible dans
-les logs et dans la sonde `GET /api/v1/health` → `database.schema` (`ok` | `degraded`). Pour
-rétablir l'arrêt en cas de migration refusée, définir `MIGRATIONS_STRICT=true` dans
-l'hébergeur. Le client Prisma est généré **au build** pour le provider de production puis
-vérifié (`apps/api/scripts/verify-prisma-client.mjs`) : une génération ratée échoue au build,
-jamais silencieusement en production.
+**Garde-fous Render en production :** `DB_PUSH_FALLBACK=false` interdit le repli automatique
+`prisma db push --accept-data-loss`, et `MIGRATIONS_STRICT=true` bloque le démarrage si les
+migrations ne sont pas validées. Une erreur de migration ne doit donc pas être masquée par une API
+en mode dégradé. La sonde `GET /api/v1/health` expose aussi l'état réel de la base
+(`database.connected`, `database.schema`, `database.mode`) ; un HTTP 200 seul ne remplace pas
+la vérification de ces champs.
+
+Le client Prisma est généré **au build** pour le provider de production puis vérifié
+(`apps/api/scripts/verify-prisma-client.mjs`) : une génération ratée échoue au build.
 
 **B. Docker Compose (n'importe quel hôte : VPS, Hetzner, etc.)**
 
