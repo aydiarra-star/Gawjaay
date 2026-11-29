@@ -34,6 +34,8 @@ const apiPackage = JSON.parse(read(apiRoot, 'package.json')) as {
 const appSource = read(apiRoot, 'src', 'app.ts');
 const renderYaml = read(repoRoot, 'render.yaml');
 const pagesWorkflow = read(repoRoot, '.github', 'workflows', 'deploy-pages.yml');
+const neonBackup = read(repoRoot, 'infra', 'neon', 'dailybackup', 'index.mjs');
+const neonBackupPackage = JSON.parse(read(repoRoot, 'infra', 'neon', 'dailybackup', 'package.json')) as { dependencies: Record<string, string> };
 
 describe('démarrage du conteneur (docker-entrypoint.sh)', () => {
   it('détermine le provider Prisma avant toute génération', () => {
@@ -147,5 +149,37 @@ describe('sonde de disponibilité', () => {
 describe('publication GitHub Pages', () => {
   it('n’autorise la publication gh-pages que depuis main, même en déclenchement manuel', () => {
     expect(pagesWorkflow).toMatch(/^\s+if:\s+github\.ref\s*==\s*'refs\/heads\/main'\s*$/m);
+  });
+});
+
+
+describe('sauvegarde Neon PostgreSQL', () => {
+  it('utilise un snapshot PostgreSQL cohérent et inclut l’historique Prisma', () => {
+    expect(neonBackup).toMatch(/REPEATABLE READ READ ONLY/);
+    expect(neonBackup).toMatch(/"_prisma_migrations"/);
+    expect(neonBackup).toMatch(/gawjaay-postgres-json-v1/);
+  });
+
+  it('écrit dans un bucket S3 privé avec des limites compatibles avec le quota gratuit', () => {
+    expect(neonBackup).toMatch(/gawjaay-backups/);
+    expect(neonBackup).toMatch(/MAX_BACKUPS = 14/);
+    expect(neonBackup).toMatch(/3\.5 \* 1024 \* 1024 \* 1024/);
+    expect(neonBackup).toMatch(/800 \* 1024 \* 1024/);
+    expect(neonBackup).toMatch(/pruneAfterUpload/);
+    expect(neonBackup).toMatch(/gzipSync/);
+  });
+
+  it('n’autorise une restauration que sur un schéma identique, migré et vide', () => {
+    expect(neonBackup).toMatch(/Target schema does not match the backup/);
+    expect(neonBackup).toMatch(/Target migration history does not match the backup/);
+    expect(neonBackup).toMatch(/target table .* is not empty/);
+    expect(neonBackup).toMatch(/BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE/);
+    expect(neonBackup).toMatch(/schedule trigger required/);
+  });
+
+  it('déclare uniquement les dépendances nécessaires à la fonction Node 24', () => {
+    expect(neonBackupPackage.dependencies['@neon/functions']).toBeDefined();
+    expect(neonBackupPackage.dependencies['@aws-sdk/client-s3']).toBeDefined();
+    expect(neonBackupPackage.dependencies.pg).toBeDefined();
   });
 });
