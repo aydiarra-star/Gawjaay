@@ -131,10 +131,12 @@ router.post('/decrypt', asyncHandler(async (req, res) => {
       '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256',
     ], { timeout: 30_000 });
 
-    const aesKey = await readFile(aesKeyPath);
-    if (aesKey.length !== 32) throw AppError.badRequest('Clé de sauvegarde invalide.');
+    const keyMaterial = await readFile(aesKeyPath);
+    if (keyMaterial.length !== 64) throw AppError.badRequest('Clé de sauvegarde invalide.');
+    const aesKey = keyMaterial.subarray(0, 32);
+    const macKey = keyMaterial.subarray(32, 64);
 
-    const hmac = createHmac('sha256', aesKey);
+    const hmac = createHmac('sha256', macKey);
     for await (const chunk of createReadStream(cipherPath)) hmac.update(chunk);
     const actualTag = hmac.digest();
     if (!timingSafeEqual(actualTag, tag)) {
