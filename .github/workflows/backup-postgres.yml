@@ -64,14 +64,14 @@ jobs:
           IV="$(openssl rand -hex 16)"
 
           # Le dump clair circule uniquement dans un pipe HTTPS -> OpenSSL.
-          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 \
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 15 \
             --connect-timeout 15 --max-time 180 \
             -X POST -H "Authorization: Bearer $OIDC_TOKEN" \
             "$API_URL/api/v1/internal/backups/export" \
             | openssl enc -aes-256-cbc -K "$AES_KEY" -iv "$IV" -out dump.enc
 
           openssl dgst -sha256 -mac HMAC -macopt "hexkey:$MAC_KEY" -binary dump.enc > tag.bin
-          printf '%s' "$KEY_MATERIAL" | xxd -r -p > key-material.bin
+          KEY_MATERIAL="$KEY_MATERIAL" node -e "require('node:fs').writeFileSync('key-material.bin', Buffer.from(process.env.KEY_MATERIAL, 'hex'))"
           openssl pkeyutl -encrypt -pubin -inkey .github/backup-public.pem \
             -in key-material.bin -out key.enc \
             -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
