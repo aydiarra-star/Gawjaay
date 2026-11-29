@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { SELLER_TYPES, requiresOrganization } from '@gawjaay/shared';
+import { requiresOrganization } from '@gawjaay/shared';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
@@ -10,7 +10,7 @@ import { authenticate } from '../middleware/auth.js';
 const router = Router();
 router.use(authenticate);
 
-const sellerTypeEnum = z.enum(SELLER_TYPES);
+const sellerTypeEnum = z.enum(['MERCHANT', 'BUSINESS']);
 
 const createSchema = z.object({
   sellerType: sellerTypeEnum,
@@ -51,8 +51,8 @@ router.get('/', asyncHandler(async (req, res) => {
 /**
  * Crée mon profil vendeur. `sellerType` est déclaratif : aucune vérification
  * officielle n'est effectuée, et aucun statut « vérifié » n'est produit.
- * MERCHANT/BUSINESS exigent une organisation dont je suis membre actif ;
- * INDIVIDUAL peut exister sans organisation.
+ * Seuls les commerçants rattachés à une organisation dont ils sont membres
+ * actifs peuvent créer un profil vendeur.
  */
 router.post('/', asyncHandler(async (req, res) => {
   if (!req.user) throw AppError.unauthorized();
