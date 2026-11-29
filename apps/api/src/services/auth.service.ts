@@ -193,19 +193,78 @@ export async function changePassword(userId: string, current: string, next: stri
 }
 
 /**
- * Demande de réinitialisation. Renvoie TOUJOURS le même résultat (anti-énumération).
- * Aucun envoi d'email réel n'est configuré : en développement, le jeton est retourné
- * pour permettre le test du flux ; en production il doit être transmis par email (non connecté).
+ * Envoie un lien à usage unique via Resend. Le jeton brut ne quitte jamais le
+ * serveur autrement que dans l'email (en test/dev uniquement, il est retourné
+ * pour tester le parcours sans fournisseur externe).
+ */
+async function sendPasswordResetEmail(to: string, fullName: string, token: string): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM || !env.APP_PUBLIC_URL) {
+    throw AppError.unavailable('La récupération du mot de passe par email n’est pas encore configurée.');
+  }
+
+  const resetUrl = new URL(`${env.APP_PUBLIC_URL.replace(/\/$/, '')}/reset-password`);
+  resetUrl.searchParams.set('token', token);
+  const safeName = fullName.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char] ?? char);
+
+  let response: Response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [to],
+        subject: 'Réinitialisation de votre mot de passe GawJaay',
+        html: `<p>Bonjour ${safeName},</p><p>Vous avez demandé à réinitialiser votre mot de passe GawJaay.</p><p><a href="${resetUrl.toString()}">Choisir un nouveau mot de passe</a></p><p>Ce lien expire dans une heure et ne peut être utilisé qu’une seule fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.</p>`,
+        text: `Bonjour ${fullName},\n\nPour choisir un nouveau mot de passe GawJaay, ouvrez ce lien : ${resetUrl.toString()}\n\nCe lien expire dans une heure et ne peut être utilisé qu’une seule fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.`,
+      }),
+    });
+  } catch {
+    throw AppError.unavailable('Impossible d’envoyer le message de récupération. Réessayez plus tard.');
+  }
+  if (!response.ok) {
+    throw AppError.unavailable('Impossible d’envoyer le message de récupération. Réessayez plus tard.');
+  }
+}
+
+/**
+ * Anti-énumération : sans prestataire email configuré, la route échoue avant
+ * toute recherche de compte (même réponse pour une adresse existante ou non).
+ * En test/développement, le jeton reste disponible pour valider le flux local.
  */
 export async function requestPasswordReset(email: string): Promise<{ token?: string }> {
+  const emailReady = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM && env.APP_PUBLIC_URL);
+  if (env.NODE_ENV === 'production' && !emailReady) {
+    throw AppError.unavailable('La récupération du mot de passe par email n’est pas encore configurée.');
+  }
+
   const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
   if (!user) return {};
+
   const token = randomId() + randomId();
-  await prisma.passwordReset.create({
+  const reset = await prisma.passwordReset.create({
     data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60 * 60 * 1000) },
   });
+
+  if (emailReady) {
+    try {
+      await sendPasswordResetEmail(user.email, user.fullName, token);
+    } catch (error) {
+      // Un lien qui n'a pas été livré ne doit jamais rester utilisable.
+      await prisma.passwordReset.update({ where: { id: reset.id }, data: { usedAt: new Date() } });
+      throw error;
+    }
+  } else if (env.NODE_ENV === 'production') {
+    await prisma.passwordReset.update({ where: { id: reset.id }, data: { usedAt: new Date() } });
+    throw AppError.unavailable('La récupération du mot de passe par email n’est pas encore configurée.');
+  }
+
   await audit({ userId: user.id, action: 'auth.request_password_reset', entity: 'user', entityId: user.id });
-  // En production : envoyer par email. Ici, le jeton n'est exposé qu'en environnement non-production.
   return env.NODE_ENV === 'production' ? {} : { token };
 }
 
