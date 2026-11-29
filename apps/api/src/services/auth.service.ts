@@ -247,6 +247,12 @@ export async function requestPasswordReset(email: string): Promise<{ token?: str
   const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
   if (!user) return {};
 
+  // Une seule demande active par compte : l'ancien lien devient inutilisable.
+  await prisma.passwordReset.updateMany({
+    where: { userId: user.id, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+
   const token = randomId() + randomId();
   const reset = await prisma.passwordReset.create({
     data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60 * 60 * 1000) },
