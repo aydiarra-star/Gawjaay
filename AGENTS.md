@@ -30,6 +30,7 @@ npm run test:e2e             # Playwright (desktop + mobile) — nécessite un b
 ## CI / workflows
 - Toute modification de workflow passe par une branche dédiée et une PR. Le workflow Pages (`.github/workflows/deploy-pages.yml`) publie sur `gh-pages` uniquement depuis `refs/heads/main`, y compris avec `workflow_dispatch` ; les lancements manuels depuis une autre branche sont ignorés. `VITE_API_URL` est facultative : à défaut, le workflow utilise l'URL Render publique configurée en repli.
 - `apps/web/scripts/verify-bundle.mjs` fait **échouer** tout build contenant `localhost`, `127.0.0.1` ou un runtime éphémère (`all-hands.dev`, `prod-runtime`).
+- Le health check Render et Docker doit viser `/api/v1/health/live` (liveness sans SQL) pour ne pas réveiller en continu une base serverless. `/api/v1/health` est la sonde complète : elle vérifie PostgreSQL et le statut des migrations.
 
 ## Backend en production
 - API Render : `https://gawjaay-api.onrender.com`, service `gawjaay-api`, région Oregon, plan Free, `autoDeploy=yes`. Un merge sur `main` déclenche un déploiement du service.
@@ -40,7 +41,11 @@ npm run test:e2e             # Playwright (desktop + mobile) — nécessite un b
 - **Sonde :** le HTTP 200 confirme que le serveur répond, pas à lui seul l'intégrité fonctionnelle. Vérifier également `database.connected`, `database.schema` et `database.mode` dans le JSON de santé, ainsi que les logs de migration.
 - **Client Prisma :** généré au build pour PostgreSQL et vérifié par `apps/api/scripts/verify-prisma-client.mjs`. Le CLI Prisma reste une dépendance de production, alignée sur `@prisma/client` via le lockfile.
 - Après chaque merge sur `main`, contrôler le dernier déploiement Render : statut `live`, logs `strict=true dbPushFallback=false`, base joignable, migrations sans erreur, puis API démarrée. Ne pas considérer un build Docker réussi comme une preuve de démarrage réussi.
-- **Limites connues avant ouverture :** aucun fournisseur d'email transactionnel (récupération du mot de passe non opérationnelle), aucun fournisseur SMS, paiements carte et abonnements désactivés, aucune restauration de sauvegarde testée. Les fournisseurs sont aujourd'hui des fiches gérées par chaque boutique ; il n'existe pas encore d'espace autonome de connexion fournisseur. Les profils vendeurs restent déclaratifs, sans vérification officielle.
+- **Récupération de compte :** interface et API Resend déployées ; l'envoi réel reste désactivé tant que `RESEND_API_KEY` et `EMAIL_FROM` (domaine expéditeur vérifié) ne sont pas fournis. Le backend renvoie une indisponibilité explicite en production au lieu de prétendre envoyer un email.
+- **Téléphone/SMS :** aucun fournisseur SMS configuré. La vérification téléphonique n'est pas obligatoire pour le parcours cœur du MVP ; ne pas la présenter comme opérationnelle. Elle pourra être ajoutée après contrat/crédits SMS.
+- **Fournisseurs :** dans le périmètre actuel, ce sont des fiches de gestion propres à chaque boutique (achats, dettes, contacts), pas des comptes utilisateurs externes. Un portail autonome fournisseur est hors MVP et n'est pas un blocage de mise en service.
+- **Paiements :** espèces et paiements mobiles enregistrés manuellement sont utilisables si l'interface les présente explicitement comme manuels. Aucun paiement en ligne ni abonnement automatique n'est activé. Une passerelle doit être contractualisée et approuvée avant tout encaissement automatique.
+- Les profils vendeurs restent déclaratifs, sans vérification officielle.
 - Ne jamais activer une offre payante, déplacer la région ou remplacer la base sans accord explicite du propriétaire.
 
 ## Inscription (boutique & vendeur ambulant)
