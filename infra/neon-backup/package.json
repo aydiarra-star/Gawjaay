@@ -1,0 +1,10 @@
+{
+  "name": "gawjaay-neon-backup",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.850.0",
+    "@neon/functions": "^0.11.0",
+    "pg": "^8.16.0"
+  }
+}
