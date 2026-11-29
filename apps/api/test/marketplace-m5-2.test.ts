@@ -88,31 +88,24 @@ describe('M5.2 — profil vendeur public et annonces actives', () => {
     expect(raw).not.toMatch(/verified|rating|review/i);
   });
 
-  it('ne renvoie que les annonces actives et conserve l’état sans modifier le domaine', async () => {
+  it('ne renvoie que les annonces actives d’un commerçant et conserve leur état', async () => {
     const org = await createOrg('seller-active');
     await prisma.sellerProfile.deleteMany({ where: { userId: org.userId } });
     const seller = await request(app)
       .post('/api/v1/sellers')
       .set(auth(org))
-      .send({
-        sellerType: 'INDIVIDUAL',
-        displayName: 'Vendeur indépendant',
-        city: 'Thiès',
-        region: 'Thiès',
-      });
+      .send({ sellerType: 'MERCHANT', displayName: 'Boutique Thiès', organizationId: org.organizationId, city: 'Thiès', region: 'Thiès' });
     expect(seller.status).toBe(201);
     const sellerId = seller.body.seller.id as string;
 
-    const a = await request(app)
-      .post('/api/v1/listings')
-      .set(auth(org))
-      .send({ title: 'Article actif', price: 2000, quantity: 2, fulfillment: 'PICKUP', city: 'Thiès', region: 'Thiès' });
+    const p1 = await createProduct(org, { price: 2000, marketplaceVisible: true });
+    await setStock(org, p1.variantId, 2);
+    const a = await request(app).post('/api/v1/listings').set(auth(org)).send({ title: 'Article actif', productId: p1.productId, storeId: org.storeId, fulfillment: 'PICKUP', city: 'Thiès', region: 'Thiès' });
     expect(a.status).toBe(201);
 
-    const b = await request(app)
-      .post('/api/v1/listings')
-      .set(auth(org))
-      .send({ title: 'Article à masquer', price: 3000, quantity: 1, fulfillment: 'DELIVERY', city: 'Thiès', region: 'Thiès' });
+    const p2 = await createProduct(org, { price: 3000, marketplaceVisible: true });
+    await setStock(org, p2.variantId, 1);
+    const b = await request(app).post('/api/v1/listings').set(auth(org)).send({ title: 'Article à masquer', productId: p2.productId, storeId: org.storeId, fulfillment: 'DELIVERY', city: 'Thiès', region: 'Thiès' });
     expect(b.status).toBe(201);
     await request(app).delete(`/api/v1/listings/${b.body.listing.id}`).set(auth(org));
 
@@ -120,8 +113,8 @@ describe('M5.2 — profil vendeur public et annonces actives', () => {
     expect(res.status).toBe(200);
     expect(res.body.seller.activeListings).toBe(1);
     expect(res.body.seller.listings.map((x: { title: string }) => x.title)).toEqual(['Article actif']);
-
     const stored = await prisma.listing.findUnique({ where: { id: a.body.listing.id } });
     expect(stored?.status).toBe('ACTIVE');
   });
+}
 });
