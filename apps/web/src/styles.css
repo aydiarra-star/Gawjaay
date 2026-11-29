@@ -2786,6 +2786,8 @@ tbody tr:last-child td {
   }
   .landing-nav-actions {
     margin-left: auto;
+    min-width: 0;
+    flex-wrap: wrap;
     gap: 8px;
   }
   .landing-nav-actions .btn-sm {
