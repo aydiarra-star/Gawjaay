@@ -103,8 +103,8 @@ describe('migrations appliquées sur un PostgreSQL réel', () => {
     expect(appliedMigrations.length).toBeGreaterThan(0);
   });
 
-  it('crée les tables des deux parcours d’inscription (boutique et particulier)', async () => {
-    // Compte → organisation → boutique (BUSINESS) ; compte → profil vendeur (INDIVIDUAL).
+  it('crée les tables du parcours boutique et du compte acheteur sans boutique', async () => {
+    // Compte commerçant → organisation → boutique ; compte acheteur → User seul, sans SellerProfile.
     for (const table of ['User', 'Organization', 'Membership', 'Store', 'SellerProfile', 'PhoneVerification']) {
       expect(dbColumns.has(table), `table ${table} absente`).toBe(true);
     }
