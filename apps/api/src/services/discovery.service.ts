@@ -120,7 +120,7 @@ export function parseDiscoveryQuery(q: DiscoveryQuery): CommonFilters {
     city: str(q.city),
     priceMin: intOrUndefined(q.priceMin),
     priceMax: intOrUndefined(q.priceMax),
-    sellerType: isSellerType(q.sellerType) && q.sellerType !== 'INDIVIDUAL' ? (q.sellerType as SellerType) : undefined,
+    sellerType: isSellerType(q.sellerType) ? (q.sellerType as SellerType) : undefined,
     fulfillment: isFulfillmentMode(q.fulfillment) ? (q.fulfillment as FulfillmentMode) : undefined,
     inStockOnly: boolOrUndefined(q.inStockOnly) ?? true,
     page,
