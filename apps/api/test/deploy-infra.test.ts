@@ -204,7 +204,8 @@ describe('sauvegarde Neon PostgreSQL', () => {
   });
   it('déclare les dépendances requises de la fonction', () => {
     expect(neonBackupPackage.dependencies['@neon/functions']).toBeDefined();
-    expect(neonBackupPackage.dependencies['@neondatabase/serverless']).toBeDefined();
-    expect(neonBackup).toContain("from '@neondatabase/serverless'");
+    expect(neonBackupPackage.dependencies.pg).toBeDefined();
+    expect(neonBackup).toContain("from 'pg'");
+    expect(neonBackupPackage.dependencies['@neon/functions']).toBeDefined();
   });
 });
