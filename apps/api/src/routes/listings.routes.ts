@@ -53,6 +53,7 @@ const updateSchema = z.object({
 async function mySeller(userId: string) {
   const seller = await prisma.sellerProfile.findUnique({ where: { userId } });
   if (!seller) throw AppError.forbidden('Créez d\'abord votre profil vendeur');
+  if (seller.sellerType === 'INDIVIDUAL' || !seller.organizationId) throw AppError.forbidden('GawJaay est réservé aux commerçants disposant d’une boutique.');
   if (seller.status !== 'ACTIVE') throw AppError.forbidden('Votre profil vendeur est suspendu');
   return seller;
 }
@@ -98,7 +99,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
  *  - MERCHANT/BUSINESS : doit référencer un produit réel de SON organisation
  *    (isolation vérifiée serveur) ; prix/quantité proviennent des sources
  *    existantes et NE DOIVENT PAS être fournis (sinon second prix/stock).
- *  - INDIVIDUAL (bana-bana/ambulant) : article hors catalogue ; prix et quantité explicites requis.
+ *  - Les profils historiques INDIVIDUAL ne peuvent plus publier d’annonces.
  */
 router.post('/', asyncHandler(async (req, res) => {
   if (!req.user) throw AppError.unauthorized();
