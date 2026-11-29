@@ -76,7 +76,7 @@ export function LandingPage() {
 
       <main>
         <AnnouncementTicker messages={[
-          'GawJaay — Vendre vite. Gérer mieux.',
+          'GawJaay — Vends vite, vends mieux.',
           'Une marketplace locale pensée pour les commerces du Sénégal.',
           'Vos chiffres viennent de vos vraies ventes et de votre vrai stock.',
         ]} />
@@ -86,9 +86,9 @@ export function LandingPage() {
             Commerce OS pour le Sénégal
           </span>
           <h1>
-            Vendre vite.
+            Vends vite.
             <br />
-            Gérer mieux.
+            Vends mieux.
           </h1>
           <p className="lead">
             GawJaay réunit la caisse, le stock, les clients, les commandes, la comptabilité et la marketplace dans un seul
@@ -186,7 +186,7 @@ export function LandingPage() {
 
       <footer style={{ borderTop: '1px solid var(--line)', marginTop: 40, padding: '24px 20px' }}>
         <div className="row between" style={{ maxWidth: 1040, margin: '0 auto' }}>
-          <span className="small muted">GawJaay — Vendre vite. Gérer mieux.</span>
+          <span className="small muted">GawJaay — Vends vite, vends mieux.</span>
           <div className="row" style={{ gap: 16 }}>
             <Link to="/marketplace" className="small">
               Marketplace
