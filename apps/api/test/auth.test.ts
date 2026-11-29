@@ -123,6 +123,48 @@ describe('auth', () => {
     expect(res.status).toBe(401);
   });
 
+  it('refuse le changement de mot de passe sans jeton', async () => {
+    const res = await request(app).post('/api/v1/auth/change-password').send({
+      currentPassword: 'Password123!',
+      newPassword: 'NewPassword123!',
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it('autorise le changement de mot de passe authentifié et révoque les refresh tokens', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'change-password@example.test',
+      password: 'Password123!',
+      fullName: 'Owner Test',
+      organizationName: 'Org A',
+      storeName: 'Store A',
+    });
+    expect(reg.status).toBe(201);
+
+    const changed = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${reg.body.accessToken}`)
+      .send({ currentPassword: 'Password123!', newPassword: 'NewPassword123!' });
+    expect(changed.status).toBe(200);
+    expect(changed.body.ok).toBe(true);
+
+    const oldRefresh = await request(app).post('/api/v1/auth/refresh').send({ refreshToken: reg.body.refreshToken });
+    expect(oldRefresh.status).toBe(401);
+
+    const oldLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'change-password@example.test',
+      password: 'Password123!',
+    });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'change-password@example.test',
+      password: 'NewPassword123!',
+    });
+    expect(newLogin.status).toBe(200);
+  });
+
+
   /**
    * Régression : le formulaire d'inscription envoie les champs facultatifs
    * laissés vides sous forme de chaînes vides (et non de clés absentes).

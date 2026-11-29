@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { isTest } from '../config/env.js';
 import * as auth from '../services/auth.service.js';
+import { authenticate } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -137,7 +138,7 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/change-password', asyncHandler(async (req, res) => {
+router.post('/change-password', authenticate, asyncHandler(async (req, res) => {
   if (!req.user) return res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Authentification requise' } });
   const input = changeSchema.parse(req.body);
   await auth.changePassword(req.user.id, input.currentPassword, input.newPassword);
