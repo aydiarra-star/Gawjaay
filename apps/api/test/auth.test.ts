@@ -203,8 +203,27 @@ describe('auth', () => {
       region: 'Dakar',
     });
     expect(res.status).toBe(400);
-    expect(res.body.error.message).toContain('GawJaay est réservé aux commerçants');
+    expect(res.body.error.message).toContain('vendeurs ambulants');
     expect(await prisma.user.findUnique({ where: { email: 'ambulant@example.test' } })).toBeNull();
+  });
+
+  it('crée un compte acheteur sans organisation, boutique ni profil vendeur', async () => {
+    const res = await request(app).post('/api/v1/auth/register').send({
+      accountType: 'CUSTOMER',
+      email: 'acheteur.sans.boutique@example.test',
+      password: 'Password123!',
+      fullName: 'Awa Acheteuse',
+      phone: '+221770000000',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.organization).toBeNull();
+    expect(res.body.store).toBeNull();
+    expect(res.body.seller).toBeNull();
+    const user = await prisma.user.findUnique({ where: { email: 'acheteur.sans.boutique@example.test' } });
+    expect(user).not.toBeNull();
+    expect(await prisma.organization.count()).toBe(0);
+    expect(await prisma.sellerProfile.count()).toBe(0);
+    expect(await prisma.membership.count()).toBe(0);
   });
 
   it('normalise les champs facultatifs vides d’un compte boutique', async () => {
