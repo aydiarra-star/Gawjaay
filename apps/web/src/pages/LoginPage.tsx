@@ -66,7 +66,7 @@ export function LoginPage() {
           </form>
           <hr className="divider" />
           <p className="small muted" style={{ textAlign: 'center' }}>
-            Pas encore de compte ? <Link to="/register">Créer ma boutique</Link>
+            Pas encore de compte ? <Link to="/register">Créer un compte</Link>
           </p>
         </div>
         <p className="small muted" style={{ textAlign: 'center', marginTop: 16 }}>

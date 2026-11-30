@@ -66,37 +66,52 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (orgId) headers['x-organization-id'] = orgId;
   }
 
-  let res: Response;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const externalSignal = options.signal;
+  const abortFromExternal = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
+  else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
+
   try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal ?? controller.signal,
-    });
-  } catch {
-    if (controller.signal.aborted) {
-      throw new ApiError(0, 'REQUEST_TIMEOUT', 'Le serveur met trop de temps à répondre. Réessayez dans quelques instants.');
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        method: options.method ?? 'GET',
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: controller.signal,
+      });
+    } catch {
+      if (controller.signal.aborted && !externalSignal?.aborted) {
+        throw new ApiError(0, 'REQUEST_TIMEOUT', 'Le serveur met trop de temps à répondre. Réessayez dans quelques instants.');
+      }
+      throw new ApiError(0, 'NETWORK_ERROR', "Impossible de joindre le serveur GawJaay. Vérifiez votre connexion.");
     }
-    throw new ApiError(0, 'NETWORK_ERROR', "Impossible de joindre le serveur GawJaay. Vérifiez votre connexion.");
+
+    let data: unknown;
+    try {
+      if (options.blob && res.ok) return (await res.blob()) as T;
+      const responseText = await res.text();
+      data = responseText ? JSON.parse(responseText) : null;
+    } catch (error) {
+      if (controller.signal.aborted && !externalSignal?.aborted) {
+        throw new ApiError(0, 'REQUEST_TIMEOUT', 'Le serveur met trop de temps à répondre. Réessayez dans quelques instants.');
+      }
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(0, 'NETWORK_ERROR', "La réponse du serveur GawJaay est interrompue. Réessayez.");
+    }
+
+    if (!res.ok) {
+      const payload = data as { error?: { code?: string; message?: string; details?: unknown } } | null;
+      const error = payload?.error ?? {};
+      throw new ApiError(res.status, error.code ?? 'ERROR', error.message ?? 'Une erreur est survenue', error.details);
+    }
+    return data as T;
   } finally {
     clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', abortFromExternal);
   }
-
-  if (options.blob && res.ok) {
-    return (await res.blob()) as T;
-  }
-
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-
-  if (!res.ok) {
-    const error = data?.error ?? {};
-    throw new ApiError(res.status, error.code ?? 'ERROR', error.message ?? 'Une erreur est survenue', error.details);
-  }
-  return data as T;
 }
 
 export const api = {
