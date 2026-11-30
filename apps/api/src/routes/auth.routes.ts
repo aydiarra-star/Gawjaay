@@ -95,7 +95,16 @@ const forgotSchema = z.object({ email: z.string().email() });
 const resetSchema = z.object({ token: z.string().min(10), password });
 const changeSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
-router.post('/register', asyncHandler(async (req, res) => {
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest,
+  message: { error: { code: 'RATE_LIMITED', message: 'Trop de créations de compte depuis cette connexion. Réessayez dans 15 minutes.' } },
+});
+
+router.post('/register', registerLimiter, asyncHandler(async (req, res) => {
   const body = req.body ?? {};
   if (body.accountType === 'INDIVIDUAL') {
     throw AppError.badRequest('Les vendeurs ambulants et particuliers vendeurs ne sont pas acceptés. Choisissez « Acheteur » pour commander.');
