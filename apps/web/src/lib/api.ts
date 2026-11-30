@@ -67,15 +67,22 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   let res: Response;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal,
+      signal: options.signal ?? controller.signal,
     });
   } catch {
+    if (controller.signal.aborted) {
+      throw new ApiError(0, 'REQUEST_TIMEOUT', 'Le serveur met trop de temps à répondre. Réessayez dans quelques instants.');
+    }
     throw new ApiError(0, 'NETWORK_ERROR', "Impossible de joindre le serveur GawJaay. Vérifiez votre connexion.");
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   if (options.blob && res.ok) {
