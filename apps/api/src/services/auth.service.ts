@@ -127,9 +127,32 @@ export async function login(email: string, password: string) {
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) throw AppError.unauthorized('Identifiants invalides');
 
+  // Charger les organisations dans la même requête de connexion évite un second
+  // aller-retour HTTP côté navigateur (qui pouvait laisser le bouton bloqué sur
+  // « Connexion… » si /organizations était lent ou indisponible).
+  const memberships = await prisma.membership.findMany({
+    where: { userId: user.id, isActive: true },
+    include: {
+      organization: {
+        include: {
+          stores: { select: { id: true, name: true, slug: true } },
+          subscription: true,
+        },
+      },
+    },
+  });
+  const organizations = memberships.map((membership) => ({
+    id: membership.organization.id,
+    name: membership.organization.name,
+    slug: membership.organization.slug,
+    role: membership.role,
+    plan: membership.organization.subscription?.plan ?? 'FREE',
+    stores: membership.organization.stores,
+  }));
+
   const tokens = await issueTokens(user.id, user.email, user.platformAdmin);
   await audit({ userId: user.id, action: 'auth.login', entity: 'user', entityId: user.id });
-  return { user: publicUser(user), ...tokens };
+  return { user: publicUser(user), organizations, ...tokens };
 }
 
 async function issueTokens(userId: string, email: string, platformAdmin: boolean) {
