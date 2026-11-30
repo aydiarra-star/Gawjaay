@@ -395,16 +395,22 @@ export async function discoverListings(f: CommonFilters): Promise<Page<PublicLis
   const listings = await prisma.listing.findMany({
     where: {
       status: 'ACTIVE',
-      seller: { is: { status: 'ACTIVE', sellerType: f.sellerType ?? { in: ['MERCHANT', 'BUSINESS'] } } },
+      seller: {
+        is: {
+          status: 'ACTIVE',
+          sellerType: f.sellerType ?? { in: ['MERCHANT', 'BUSINESS'] },
+          organizationId: { not: null },
+        },
+      },
+      // GawJaay n'accepte que les boutiques : toute annonce publique doit
+      // référencer un produit réel du catalogue d'une organisation.
+      // Les anciennes annonces hors catalogue sont exclues, même si leur
+      // profil vendeur est encore actif.
+      productId: { not: null },
+      product: { is: { isActive: true, marketplaceVisible: true } },
       ...(f.fulfillment ? { fulfillment: f.fulfillment } : {}),
       ...(f.region ? { region: f.region } : {}),
       ...(f.city ? { city: f.city } : {}),
-      // Annonce commerçant : produit réel obligatoirement publié ET actif.
-      // Les annonces hors catalogue historiques ne sont plus exposées.
-      OR: [
-        { productId: null },
-        { product: { is: { isActive: true, marketplaceVisible: true } } },
-      ],
       AND: f.search
         ? [
             {
