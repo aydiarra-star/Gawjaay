@@ -85,15 +85,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshOrganizations]);
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
-    const data = await api.post<{ accessToken: string; refreshToken: string; user: SessionUser }>(
+    const data = await api.post<{
+      accessToken: string;
+      refreshToken: string;
+      user: SessionUser;
+      organizations?: OrganizationSummary[];
+    }>(
       '/auth/login',
       { email, password },
       { publicRoute: true },
     );
-    setSession({ accessToken: data.accessToken, user: data.user });
+    const availableOrganizations = data.organizations;
+    const activeOrganization = availableOrganizations?.find((org) => org.id === getOrganizationId())
+      ?? availableOrganizations?.[0];
+    setSession({
+      accessToken: data.accessToken,
+      user: data.user,
+      ...(activeOrganization ? {
+        organizationId: activeOrganization.id,
+        storeId: activeOrganization.stores[0]?.id,
+      } : {}),
+    });
     setUser(data.user);
-    const availableOrganizations = await refreshOrganizations();
-    return availableOrganizations.length > 0;
+    if (availableOrganizations) {
+      setOrganizations(availableOrganizations);
+      setOrgId(activeOrganization?.id ?? null);
+      return availableOrganizations.length > 0;
+    }
+    // Compatibilité pendant le déploiement progressif de l'API : les versions
+    // antérieures ne renvoient pas encore les organisations dans /auth/login.
+    const fallbackOrganizations = await refreshOrganizations();
+    return fallbackOrganizations.length > 0;
   }, [refreshOrganizations]);
 
   const register = useCallback(async (input: RegisterInput) => {
