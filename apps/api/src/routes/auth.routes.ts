@@ -100,7 +100,8 @@ const registerLimiter = rateLimit({
   limit: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => isTest,
+  // Les tests peuvent activer explicitement le vrai middleware sans toucher à la production.
+  skip: () => isTest && process.env.TEST_RATE_LIMIT !== 'true',
   message: { error: { code: 'RATE_LIMITED', message: 'Trop de créations de compte depuis cette connexion. Réessayez dans 15 minutes.' } },
 });
 
