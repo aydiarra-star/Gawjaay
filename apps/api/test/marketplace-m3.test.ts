@@ -373,6 +373,31 @@ describe('M3 — sécurité et isolation', () => {
     expect((await request(app).get(`/api/v1/public/sellers/${sellerId}`)).status).toBe(404);
   });
 
+  it('exclut les anciennes annonces hors catalogue, même pour un profil commerçant actif', async () => {
+    const org = await createOrg();
+    const seller = await createSeller(org, 'MERCHANT');
+    await publishStore(org);
+
+    // Simule une ancienne annonce individuelle conservée après le durcissement
+    // du modèle : elle ne doit plus réapparaître dans le marketplace.
+    await prisma.listing.create({
+      data: {
+        sellerId: seller.body.seller.id,
+        organizationId: org.organizationId,
+        title: 'Annonce historique hors catalogue',
+        price: 1000,
+        quantity: 3,
+        status: 'ACTIVE',
+        publishedAt: new Date(),
+      },
+    });
+
+    const publicListings = await request(app).get('/api/v1/public/listings');
+    expect(publicListings.status).toBe(200);
+    expect(publicListings.body.total).toBe(0);
+    expect(publicListings.body.items).toHaveLength(0);
+  });
+
   it('exclut une annonce INACTIVE', async () => {
     const org = await createOrg();
     await createSeller(org, 'MERCHANT');
