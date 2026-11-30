@@ -64,6 +64,12 @@ describe('auth', () => {
     const ok = await request(app).post('/api/v1/auth/login').send({ email: 'login@example.test', password: 'Password123!' });
     expect(ok.status).toBe(200);
     expect(ok.body.accessToken).toBeTruthy();
+    expect(ok.body.organizations).toHaveLength(1);
+    expect(ok.body.organizations[0]).toMatchObject({
+      name: 'Org A',
+      role: 'OWNER',
+      stores: [{ name: 'Store A' }],
+    });
 
     const bad = await request(app).post('/api/v1/auth/login').send({ email: 'login@example.test', password: 'WrongPass1!' });
     expect(bad.status).toBe(401);
