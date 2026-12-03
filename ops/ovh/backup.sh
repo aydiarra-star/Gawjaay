@@ -53,8 +53,10 @@ jq -n \
   --arg sha256 "$sha" \
   --arg pgDumpVersion "$pg_dump_version" \
   --arg encryption "age" \
+  --arg postgresMajor "$server_major" \
   --argjson bytes "$bytes" \
-  '{format:$format,createdAt:$createdAt,file:$file,sha256:$sha256,bytes:$bytes,pgDumpVersion:$pgDumpVersion,encryption:$encryption}' \
+  --argjson publicTables "$table_count" \
+  '{format:$format,createdAt:$createdAt,file:$file,sha256:$sha256,bytes:$bytes,pgDumpVersion:$pgDumpVersion,postgresMajor:$postgresMajor,publicTables:$publicTables,encryption:$encryption}' \
   > "$manifest"
 
 aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
