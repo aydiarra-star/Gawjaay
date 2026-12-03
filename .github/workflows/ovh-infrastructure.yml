@@ -139,8 +139,9 @@ jobs:
             echo "ERREUR: la restauration aurait dû refuser une cible non vide." >&2
             exit 1
           fi
-          kept="$(docker run --rm --network host -e PGPASSWORD=postgres gawjaay-backup-tools \
-            psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -Atqc 'SELECT id FROM keep_me')"
+          echo "Vérification de la conservation de la table témoin après refus de restauration"
+          kept="$(docker run --rm --network host --entrypoint bash -e PGPASSWORD=postgres \
+            gawjaay-backup-tools -lc 'psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -Atqc "SELECT id FROM keep_me"')"
           test "$kept" = "77"
           echo "Backup chiffré + transfert S3 + contrôle SHA-256 + restauration + refus cible non vide : OK"
       - name: Stop disposable S3 emulator
