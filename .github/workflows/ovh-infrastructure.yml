@@ -98,7 +98,7 @@ jobs:
         run: docker build -f ops/ovh/Dockerfile.backup -t gawjaay-backup-tools .
       - name: Validate backup scripts and lifecycle JSON
         run: |
-          bash -n ops/ovh/backup.sh ops/ovh/restore.sh
+          bash -n ops/ovh/backup.sh ops/ovh/restore.sh ops/ovh/preflight.sh
           docker run --rm --entrypoint /usr/bin/jq gawjaay-backup-tools empty /usr/local/share/gawjaay/lifecycle.json
       - name: Create source and empty restore databases
         run: |
