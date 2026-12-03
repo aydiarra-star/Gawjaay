@@ -50,6 +50,26 @@ jobs:
             https://localhost:18443/config.js | grep -F "apiUrl: '/api/v1'"
           curl --fail --insecure --silent --show-error --resolve localhost:18443:127.0.0.1 \
             https://localhost:18443/ | grep -F 'GawJaay'
+      - name: Audit PostgreSQL migration history before data export
+        run: |
+          output="$(docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+            --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh)"
+          printf '%s\\n' "$output"
+          grep -Fxq 'PREFLIGHT_STATUS=verified' <<< "$output"
+          grep -Fxq 'POSTGRES_MAJOR=16' <<< "$output"
+          grep -Fxq 'APPLIED_MIGRATIONS=7' <<< "$output"
+          grep -Fxq 'FOREIGN_KEYS_UNVALIDATED=0' <<< "$output"
+      - name: Reject migration checksum drift before export
+        run: |
+          cp -a apps/api/prisma/migrations "$RUNNER_TEMP/migrations-corrupt"
+          printf '\\n-- intentional CI checksum-drift probe\\n' >> "$RUNNER_TEMP/migrations-corrupt/20261003_phase_a_core/migration.sql"
+          if docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+            -e PREFLIGHT_MIGRATIONS_DIR=/tmp/migrations-corrupt \
+            -v "$RUNNER_TEMP/migrations-corrupt:/tmp/migrations-corrupt:ro" \
+            --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh; then
+            echo "ERREUR: le préflight aurait dû refuser une migration modifiée." >&2
+            exit 1
+          fi
       - name: Print service state on failure
         if: failure()
         run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml ps && docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml logs --no-color --tail=150
