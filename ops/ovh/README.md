@@ -96,7 +96,7 @@ aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
 
 OVHcloud documente la gestion des versions S3 ; son activation ne peut pas être annulée, seulement suspendue. Décider de l'activer avant toute mise en service et vérifier les coûts de stockage des anciennes versions. Voir [versioning OVHcloud](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-versioning) et [compatibilité S3](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-s3-compliancy).
 
-Installer le timer après avoir créé l'utilisateur système `gawjaay`, cloné le dépôt dans `/opt/gawjaay` et créé `/etc/gawjaay/backup.env` (propriétaire `root:gawjaay`, mode `0640`) :
+Installer le timer après avoir cloné le dépôt dans `/opt/gawjaay` et renseigné les deux fichiers de secrets dans `ops/ovh/` :
 
 ```bash
 sudo chmod 600 /opt/gawjaay/ops/ovh/.env /opt/gawjaay/ops/ovh/backup.env
@@ -109,7 +109,7 @@ sudo systemctl enable --now gawjaay-backup.timer
 systemctl list-timers gawjaay-backup.timer
 ```
 
-Le premier lancement manuel doit produire `BACKUP_STATUS=verified` avant d'activer le timer.
+Le service systemd s'exécute en root uniquement pour appeler le socket Docker ; les opérations PostgreSQL/S3 sont exécutées dans le conteneur `backup`. Le premier lancement manuel doit produire `BACKUP_STATUS=verified` avant d'activer le timer.
 
 ## Test de restauration
 
