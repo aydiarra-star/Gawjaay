@@ -1,0 +1,125 @@
+name: OVH infrastructure validation
+
+on:
+  pull_request:
+    paths:
+      - "ops/ovh/**"
+      - "Dockerfile"
+      - "package.json"
+      - "package-lock.json"
+      - "apps/api/**"
+      - "apps/web/**"
+      - "packages/shared/**"
+      - ".github/workflows/ovh-infrastructure.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-smoke:
+    name: Build and smoke-test OVH stack on PostgreSQL 16
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disposable CI environment
+        run: |
+          cp ops/ovh/.env.example ops/ovh/.env
+          sed -i 's|APP_DOMAIN=app.gawjaay.sn|APP_DOMAIN=localhost|' ops/ovh/.env
+          sed -i 's|FRONTEND_URL=https://app.gawjaay.sn|FRONTEND_URL=https://localhost|' ops/ovh/.env
+          sed -i 's|REPLACE_WITH_openssl_rand_hex_32|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|g' ops/ovh/.env
+          printf '\nHTTP_PORT=18080\nHTTPS_PORT=18443\n' >> ops/ovh/.env
+      - name: Validate Compose model
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
+      - name: Build API and frontend gateway images
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml build
+      - name: Start stack and wait for health checks
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d --wait --wait-timeout 240
+      - name: Verify same-origin HTTPS frontend and migrated PostgreSQL API
+        run: |
+          curl --retry 10 --retry-connrefused --retry-delay 2 --fail --insecure --silent --show-error \
+            -H 'Host: localhost' https://127.0.0.1:18443/api/v1/health > /tmp/health.json
+          jq -e '.database.connected == true and .database.schema == "ok"' /tmp/health.json
+          curl --fail --insecure --silent --show-error -H 'Host: localhost' \
+            https://127.0.0.1:18443/config.js | grep -F "apiUrl: '/api/v1'"
+          curl --fail --insecure --silent --show-error -H 'Host: localhost' \
+            https://127.0.0.1:18443/ | grep -F 'GawJaay'
+      - name: Print service state on failure
+        if: failure()
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml ps && docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml logs --no-color --tail=150
+      - name: Stop disposable stack
+        if: always()
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml down --volumes --remove-orphans
+
+  encrypted-backup-restore:
+    name: Verify encrypted PostgreSQL backup and isolated restore
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -f http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+        command: server /data
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client, age, AWS CLI and jq
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age awscli postgresql-client jq
+      - name: Create source and empty restore databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          until pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
+          createdb -h 127.0.0.1 -U postgres gawjaay_source
+          createdb -h 127.0.0.1 -U postgres gawjaay_restore
+          psql -h 127.0.0.1 -U postgres -d gawjaay_source -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE backup_probe (id integer PRIMARY KEY, label text NOT NULL);
+          INSERT INTO backup_probe VALUES (1, 'boutique-bakel'), (2, 'commande-test'), (3, 'stock-42');
+          SQL
+      - name: Create age key and private MinIO bucket
+        run: |
+          age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
+          chmod 600 "$RUNNER_TEMP/gawjaay-age-identity.txt"
+          echo "BACKUP_AGE_RECIPIENT=$(age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")" >> "$GITHUB_ENV"
+          echo "RESTORE_AGE_IDENTITY_FILE=$RUNNER_TEMP/gawjaay-age-identity.txt" >> "$GITHUB_ENV"
+          aws --endpoint-url http://127.0.0.1:9000 --region us-east-1 s3 mb s3://gawjaay-backups
+      - name: Back up, upload, download, decrypt and restore
+        env:
+          AWS_ACCESS_KEY_ID: minioadmin
+          AWS_SECRET_ACCESS_KEY: minioadmin
+          AWS_DEFAULT_REGION: us-east-1
+          BACKUP_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_source
+          RESTORE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_restore
+          OVH_S3_ENDPOINT: http://127.0.0.1:9000
+          OVH_S3_REGION: us-east-1
+          OVH_S3_BUCKET: gawjaay-backups
+          RESTORE_CONFIRM: RESTORE_TO_EMPTY_DATABASE
+        run: |
+          output="$(ops/ovh/backup.sh)"
+          printf '%s\n' "$output"
+          key="$(printf '%s\n' "$output" | sed -n 's/^BACKUP_KEY=//p')"
+          test -n "$key"
+          RESTORE_S3_KEY="$key" ops/ovh/restore.sh
+          restored="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d gawjaay_restore -Atqc "SELECT string_agg(id || ':' || label, ',' ORDER BY id) FROM backup_probe")"
+          test "$restored" = "1:boutique-bakel,2:commande-test,3:stock-42"
+          echo "Backup chiffré + transfert S3 + contrôle SHA-256 + restauration PostgreSQL : OK"
