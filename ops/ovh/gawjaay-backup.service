@@ -1,0 +1,18 @@
+[Unit]
+Description=GawJaay encrypted PostgreSQL backup to OVHcloud Object Storage
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=gawjaay
+Group=gawjaay
+WorkingDirectory=/opt/gawjaay
+EnvironmentFile=/etc/gawjaay/backup.env
+ExecStart=/usr/bin/bash /opt/gawjaay/ops/ovh/backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/tmp
