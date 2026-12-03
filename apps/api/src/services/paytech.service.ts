@@ -11,7 +11,7 @@ export type PayTechIpn = {
   api_key_sha256?: string;
   api_secret_sha256?: string;
   custom_field?: string;
-  env?: string;
+  env?: string;\n  currency?: string;
 };
 
 function safeEqualHex(expected: string, received?: string): boolean {
