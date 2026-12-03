@@ -8,6 +8,9 @@ RUN apt-get update \
 
 COPY ops/ovh/backup.sh /usr/local/bin/gawjaay-backup.sh
 COPY ops/ovh/restore.sh /usr/local/bin/gawjaay-restore.sh
+COPY ops/ovh/preflight.sh /usr/local/bin/gawjaay-preflight.sh
+COPY apps/api/prisma/migrations /usr/local/share/gawjaay/migrations
+COPY apps/api/prisma/migrations/migration_lock.toml /usr/local/share/gawjaay/migration_lock.toml
 
 USER postgres
 COPY ops/ovh/lifecycle.json /usr/local/share/gawjaay/lifecycle.json
