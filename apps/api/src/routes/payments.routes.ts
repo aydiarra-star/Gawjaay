@@ -8,7 +8,7 @@ import { env } from '../config/env.js';
 import { authenticate } from '../middleware/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { transitionOrder } from '../services/orders.service.js';
-import { createPayTechCheckout, verifyPayTechNotification, type PayTechNotification } from '../services/paytech.service.js';
+import { assertPayTechConfiguration, createPayTechCheckout, verifyPayTechNotification, type PayTechNotification } from '../services/paytech.service.js';
 
 const router = Router();
 const stripeReady = () => env.PAYMENTS_MODE === 'stripe' && Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
@@ -191,6 +191,7 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
   if (!order) throw AppError.notFound('Commande introuvable');
   if (order.status !== 'PENDING') throw AppError.conflict('Cette commande n’attend plus un paiement.');
   if (!Number.isSafeInteger(order.total) || order.total <= 0) throw AppError.badRequest('Montant de commande invalide.');
+  assertPayTechConfiguration();
 
   const reference = `GAWJAAJ_${order.id}_${crypto.randomUUID().replaceAll('-', '')}`;
   await prisma.orderPayment.create({
