@@ -184,11 +184,15 @@ router.post('/paytech/ipn', asyncHandler(async (req, res) => {
 
   if (payload.type_event === 'sale_complete') {
     await prisma.$transaction(async (tx) => {
-      const current = await tx.orderPayment.findUnique({ where: { id: payment.id }, include: { order: true } });
-      if (!current || current.status === 'SUCCESSFUL') return;
-      await tx.orderPayment.update({ where: { id: current.id }, data: { status: 'SUCCESSFUL' } });
-      if (current.order.status === 'PENDING') {
-        await transitionOrder(tx, current.order.organizationId, current.order.id, 'CONFIRMED', null, 'Paiement PayTech confirmé par IPN');
+      // Claim the pending payment atomically: duplicate/concurrent IPNs cannot consume stock twice.
+      const claimed = await tx.orderPayment.updateMany({
+        where: { id: payment.id, status: 'PENDING' },
+        data: { status: 'SUCCESSFUL' },
+      });
+      if (claimed.count !== 1) return;
+      const current = await tx.order.findUnique({ where: { id: payment.orderId } });
+      if (current?.status === 'PENDING') {
+        await transitionOrder(tx, current.organizationId, current.id, 'CONFIRMED', null, 'Paiement PayTech confirmé par IPN');
       }
     });
   } else if (payload.type_event === 'sale_canceled') {
