@@ -138,7 +138,7 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
         command_name: `Paiement commande GawJaay ${order.id}`,
         target_payment: 'Carte Bancaire, Orange Money, Wave, Free Money, Wizall',
         env: env.PAYTECH_ENV,
-        ipn_url: `${baseUrl}/api/v1/payments/paytech/ipn`,
+        ipn_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
         success_url: `${baseUrl}/orders/${order.id}?payment=pending`,
         cancel_url: `${baseUrl}/orders/${order.id}?payment=cancelled`,
         custom_field: JSON.stringify({ orderId: order.id, paymentId: payment.id }),
