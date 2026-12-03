@@ -79,7 +79,7 @@ set +a
 bash ops/ovh/backup.sh
 ```
 
-Le script doit terminer avec `BACKUP_STATUS=verified`. Programmer ensuite une exécution quotidienne (cron ou systemd timer), avec journalisation sans variables d'environnement.
+Le script doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis planifient ensuite une exécution quotidienne à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes.
 
 ### Rétention
 
@@ -93,6 +93,22 @@ aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
 ```
 
 OVHcloud documente la gestion des versions S3 ; son activation ne peut pas être annulée, seulement suspendue. Décider de l'activer avant toute mise en service et vérifier les coûts de stockage des anciennes versions. Voir [versioning OVHcloud](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-versioning) et [compatibilité S3](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-s3-compliancy).
+
+Installer le timer après avoir créé l'utilisateur système \`gawjaay\`, cloné le dépôt dans \`/opt/gawjaay\` et créé \`/etc/gawjaay/backup.env\` (propriétaire \`root:gawjaay\`, mode \`0640\`) :
+
+\`\`\`bash
+sudo install -d -o root -g gawjaay -m 0750 /etc/gawjaay
+sudo install -o root -g gawjaay -m 0640 ops/ovh/backup.env /etc/gawjaay/backup.env
+sudo install -m 0644 ops/ovh/gawjaay-backup.service /etc/systemd/system/
+sudo install -m 0644 ops/ovh/gawjaay-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start gawjaay-backup.service
+sudo journalctl -u gawjaay-backup.service --no-pager
+sudo systemctl enable --now gawjaay-backup.timer
+systemctl list-timers gawjaay-backup.timer
+\`\`\`
+
+Le premier lancement manuel doit produire \`BACKUP_STATUS=verified\` avant d'activer le timer.
 
 ## Test de restauration
 
