@@ -219,7 +219,12 @@ router.post('/paytech/ipn', asyncHandler(async (req, res) => {
   } else if (payload.type_event === 'sale_canceled') {
     await prisma.orderPayment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'CANCELLED' } });
   } else if (payload.type_event === 'refund_complete') {
-    await prisma.orderPayment.update({ where: { id: payment.id }, data: { status: 'REFUNDED' } });
+    // Une notification de remboursement ne doit jamais faire passer un paiement
+    // en attente, annulé ou échoué à l'état remboursé.
+    await prisma.orderPayment.updateMany({
+      where: { id: payment.id, status: 'SUCCESSFUL' },
+      data: { status: 'REFUNDED' },
+    });
   }
   res.status(200).send('OK');
 }));
