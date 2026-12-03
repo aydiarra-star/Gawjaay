@@ -66,7 +66,7 @@ chmod 600 "$HOME/gawjaay-backup-identity.txt"
 
 Conserver l'identité privée hors du VPS (gestionnaire de secrets ou support hors ligne chiffré). Ne jamais la copier sur le serveur pour les sauvegardes courantes. Seule la clé publique `age1...` est renseignée dans `BACKUP_AGE_RECIPIENT`. Pour une restauration, exécuter le script depuis un poste de confiance ou transférer temporairement l'identité par un canal sécurisé.
 
-Renseigner dans `ops/ovh/.env` la variable `BACKUP_DATABASE_URL` : par défaut elle pointe vers le PostgreSQL privé du conteneur `db`; pour la toute première copie indépendante, la remplacer temporairement par l'URL Neon directe **sans** suffixe `-pooler` (entre guillemets). Après la migration et la restauration vérifiée, remettre la valeur locale `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public`.
+Renseigner dans `ops/ovh/.env` la variable `BACKUP_DATABASE_URL` : par défaut elle pointe vers le PostgreSQL privé du conteneur `db`; pour la toute première copie indépendante, la remplacer temporairement par l'URL Neon directe **sans** suffixe `-pooler` (entre guillemets). Après la migration et la restauration vérifiée, remettre la valeur locale `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}`.
 
 Copier `ops/ovh/backup.env.example` vers `ops/ovh/backup.env`, le protéger avec `chmod 600`, puis renseigner :
 - `OVH_S3_BUCKET` : nom de bucket réellement créé, privé.
