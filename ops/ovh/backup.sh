@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+required=(BACKUP_DATABASE_URL BACKUP_AGE_RECIPIENT OVH_S3_ENDPOINT OVH_S3_REGION OVH_S3_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+for name in "${required[@]}"; do
+  if [[ -z "${!name:-}" ]]; then
+    echo "Configuration manquante: $name" >&2
+    exit 2
+  fi
+done
+for command in pg_dump age aws jq sha256sum; do
+  command -v "$command" >/dev/null 2>&1 || { echo "Commande requise absente: $command" >&2; exit 2; }
+done
+
+export AWS_EC2_METADATA_DISABLED=true
+export AWS_DEFAULT_REGION="$OVH_S3_REGION"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+created_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+filename="gawjaay-$stamp.dump.age"
+key="${OVH_S3_PREFIX:-daily}/$filename"
+archive="$work_dir/$filename"
+manifest="$work_dir/$filename.manifest.json"
+
+# pg_dump produit un snapshot PostgreSQL cohérent. age chiffre AVANT tout transfert.
+pg_dump --format=custom --no-owner --no-acl "$BACKUP_DATABASE_URL" \
+  | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$archive"
+
+bytes="$(wc -c < "$archive" | tr -d ' ')"
+sha="$(sha256sum "$archive" | awk '{print $1}')"
+pg_dump_version="$(pg_dump --version)"
+
+jq -n \
+  --arg format "gawjaay-encrypted-pg-dump-v1" \
+  --arg createdAt "$created_at" \
+  --arg file "$filename" \
+  --arg sha256 "$sha" \
+  --arg pgDumpVersion "$pg_dump_version" \
+  --arg encryption "age" \
+  --argjson bytes "$bytes" \
+  '{format:$format,createdAt:$createdAt,file:$file,sha256:$sha256,bytes:$bytes,pgDumpVersion:$pgDumpVersion,encryption:$encryption}' \
+  > "$manifest"
+
+aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
+  s3 cp "$archive" "s3://$OVH_S3_BUCKET/$key" --only-show-errors
+aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
+  s3 cp "$manifest" "s3://$OVH_S3_BUCKET/$key.manifest.json" --only-show-errors
+
+# Relecture distante : ne pas annoncer un backup valide si la copie distante diverge.
+remote="$work_dir/remote.dump.age"
+aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
+  s3 cp "s3://$OVH_S3_BUCKET/$key" "$remote" --only-show-errors
+remote_sha="$(sha256sum "$remote" | awk '{print $1}')"
+if [[ "$remote_sha" != "$sha" ]]; then
+  echo "ÉCHEC: le SHA-256 de la copie distante ne correspond pas." >&2
+  exit 1
+fi
+
+echo "BACKUP_STATUS=verified"
+echo "BACKUP_KEY=$key"
+echo "BACKUP_BYTES=$bytes"
+echo "BACKUP_SHA256=$sha"
