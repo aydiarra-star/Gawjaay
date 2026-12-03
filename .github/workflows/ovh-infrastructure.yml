@@ -31,6 +31,8 @@ jobs:
           sed -i 's|REPLACE_WITH_openssl_rand_hex_32|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|g' ops/ovh/.env
           sed -i 's|HTTP_PORT=80|HTTP_PORT=18080|' ops/ovh/.env
           sed -i 's|HTTPS_PORT=443|HTTPS_PORT=18443|' ops/ovh/.env
+      - name: Validate systemd backup timer and service
+        run: systemd-analyze verify ops/ovh/gawjaay-backup.service ops/ovh/gawjaay-backup.timer
       - name: Validate Compose model
         run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
       - name: Build API and frontend gateway images
