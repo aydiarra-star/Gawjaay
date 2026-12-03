@@ -66,19 +66,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      minio:
-        image: minio/minio:latest
-        env:
-          MINIO_ROOT_USER: minioadmin
-          MINIO_ROOT_PASSWORD: minioadmin
-        ports:
-          - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-        command: server /data
     steps:
       - uses: actions/checkout@v4
       - name: Install PostgreSQL client, age, AWS CLI and jq
@@ -98,6 +85,13 @@ jobs:
           SQL
       - name: Create age key and private MinIO bucket
         run: |
+          docker run --detach --name gawjaay-minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+            minio/minio:latest server /data
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:9000/minio/health/live; then break; fi
+            sleep 2
+          done
           age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
           chmod 600 "$RUNNER_TEMP/gawjaay-age-identity.txt"
           echo "BACKUP_AGE_RECIPIENT=$(age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")" >> "$GITHUB_ENV"
@@ -115,11 +109,11 @@ jobs:
           OVH_S3_BUCKET: gawjaay-backups
           RESTORE_CONFIRM: RESTORE_TO_EMPTY_DATABASE
         run: |
-          output="$(ops/ovh/backup.sh)"
+          output="$(bash ops/ovh/backup.sh)"
           printf '%s\n' "$output"
           key="$(printf '%s\n' "$output" | sed -n 's/^BACKUP_KEY=//p')"
           test -n "$key"
-          RESTORE_S3_KEY="$key" ops/ovh/restore.sh
+          RESTORE_S3_KEY="$key" bash ops/ovh/restore.sh
           restored="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d gawjaay_restore -Atqc "SELECT string_agg(id || ':' || label, ',' ORDER BY id) FROM backup_probe")"
           test "$restored" = "1:boutique-bakel,2:commande-test,3:stock-42"
           echo "Backup chiffré + transfert S3 + contrôle SHA-256 + restauration PostgreSQL : OK"
