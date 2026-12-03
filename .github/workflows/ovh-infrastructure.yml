@@ -28,7 +28,8 @@ jobs:
           sed -i 's|APP_DOMAIN=app.gawjaay.sn|APP_DOMAIN=localhost|' ops/ovh/.env
           sed -i 's|FRONTEND_URL=https://app.gawjaay.sn|FRONTEND_URL=https://localhost|' ops/ovh/.env
           sed -i 's|REPLACE_WITH_openssl_rand_hex_32|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|g' ops/ovh/.env
-          printf '\nHTTP_PORT=18080\nHTTPS_PORT=18443\n' >> ops/ovh/.env
+          sed -i 's|HTTP_PORT=80|HTTP_PORT=18080|' ops/ovh/.env
+          sed -i 's|HTTPS_PORT=443|HTTPS_PORT=18443|' ops/ovh/.env
       - name: Validate Compose model
         run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
       - name: Build API and frontend gateway images
@@ -38,12 +39,12 @@ jobs:
       - name: Verify same-origin HTTPS frontend and migrated PostgreSQL API
         run: |
           curl --retry 10 --retry-connrefused --retry-delay 2 --fail --insecure --silent --show-error \
-            -H 'Host: localhost' https://127.0.0.1:18443/api/v1/health > /tmp/health.json
+            https://localhost:18443/api/v1/health --resolve localhost:18443:127.0.0.1 > /tmp/health.json
           jq -e '.database.connected == true and .database.schema == "ok"' /tmp/health.json
-          curl --fail --insecure --silent --show-error -H 'Host: localhost' \
-            https://127.0.0.1:18443/config.js | grep -F "apiUrl: '/api/v1'"
-          curl --fail --insecure --silent --show-error -H 'Host: localhost' \
-            https://127.0.0.1:18443/ | grep -F 'GawJaay'
+          curl --fail --insecure --silent --show-error --resolve localhost:18443:127.0.0.1 \
+            https://localhost:18443/config.js | grep -F "apiUrl: '/api/v1'"
+          curl --fail --insecure --silent --show-error --resolve localhost:18443:127.0.0.1 \
+            https://localhost:18443/ | grep -F 'GawJaay'
       - name: Print service state on failure
         if: failure()
         run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml ps && docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml logs --no-color --tail=150
