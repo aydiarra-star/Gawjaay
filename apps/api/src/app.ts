@@ -75,7 +75,8 @@ export function createApp() {
 
   // Les photos produit sont transportées en data-URI base64 (bornées à ~700 Ko
   // côté validation) : la limite de corps doit les accueillir sans excès.
-  app.use(express.urlencoded({ extended: false, limit: '32kb' }));\n  app.use(express.json({ limit: MAX_JSON_BODY }));
+  app.use(express.urlencoded({ extended: false, limit: '32kb' }));
+  app.use(express.json({ limit: MAX_JSON_BODY }));
   app.use(cookieParser());
 
   // Limitation globale (cahier §33). Désactivée en test.
