@@ -22,6 +22,7 @@ export interface PayTechCheckoutInput {
   itemName: string;
   customerName: string;
   customerPhone: string;
+  reference: string;
 }
 
 export interface PayTechCheckoutResult {
@@ -52,7 +53,7 @@ export async function createPayTechCheckout(input: PayTechCheckoutInput): Promis
     throw AppError.badRequest('Montant de paiement invalide.');
   }
 
-  const reference = `GAWJAAJ_${input.orderId}_${crypto.randomUUID().replaceAll('-', '')}`;
+  const reference = input.reference;
   const apiBase = env.PAYTECH_API_URL.replace(/\/$/, '');
   const response = await fetch(`${apiBase}/payment/request-payment`, {
     method: 'POST',
