@@ -78,10 +78,10 @@ Le job s'exécute dans le profil Docker `backup`, connecté au réseau privé Po
 Exécuter manuellement avant de planifier :
 
 ```bash
-docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm backup
+docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm backup
 ```
 
-Le job Docker doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis exécutent `docker compose run --rm backup` chaque jour à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes. L'image de sauvegarde embarque les outils PostgreSQL seize, age, AWS CLI et jq ; le client PostgreSQL est donc aligné sur le serveur et isolé de l'hôte.
+Le job Docker doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis exécutent `docker compose --profile backup run --rm backup` chaque jour à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes. L'image de sauvegarde embarque les outils PostgreSQL seize, age, AWS CLI et jq ; le client PostgreSQL est donc aligné sur le serveur et isolé de l'hôte.
 
 ### Rétention
 
