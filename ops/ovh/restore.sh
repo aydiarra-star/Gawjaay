@@ -31,7 +31,7 @@ if [[ ! "$RESTORE_S3_KEY" =~ ^daily/gawjaay-[0-9]{8}T[0-9]{6}Z\.dump\.age$ ]]; t
   exit 2
 fi
 [[ -r "$RESTORE_AGE_IDENTITY_FILE" ]] || { echo "Identité age privée illisible." >&2; exit 2; }
-for command in pg_restore psql age aws jq sha256sum; do
+for command in pg_restore psql age aws jq sha256sum diff sort awk; do
   command -v "$command" >/dev/null 2>&1 || { echo "Commande requise absente: $command" >&2; exit 2; }
 done
 
@@ -75,7 +75,18 @@ if [[ "$server_major" != "$client_major" || "$server_major" != "$manifest_major"
 fi
 
 age --decrypt --identity "$RESTORE_AGE_IDENTITY_FILE" --output "$dump" "$encrypted"
-pg_restore --list "$dump" >/dev/null
+toc_file="$work_dir/archive.toc"
+pg_restore --list "$dump" > "$toc_file"
+
+# Vérifier le manifeste contre le contenu réel de l'archive AVANT toute écriture.
+expected_names_file="$work_dir/expected-tables.txt"
+archive_names_file="$work_dir/archive-tables.txt"
+jq -r '.publicTableNames[]' "$manifest" | sort > "$expected_names_file"
+awk '$4 == "TABLE" && $5 == "public" { print $6 }' "$toc_file" | sort > "$archive_names_file"
+if ! diff -u "$expected_names_file" "$archive_names_file"; then
+  echo "Restauration refusée: l'inventaire du manifeste ne correspond pas à l'archive." >&2
+  exit 1
+fi
 
 # Garde-fou: aucun DROP/--clean. La cible doit être vide dans le schéma public.
 existing_objects="$(psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc \
