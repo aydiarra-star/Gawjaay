@@ -11,7 +11,7 @@ import { transitionOrder } from '../services/orders.service.js';
 
 const router = Router();
 const stripeReady = () => env.PAYMENTS_MODE === 'stripe' && Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
-const payTechReady = () => env.PAYMENTS_MODE === 'paytech' && Boolean(env.PAYTECH_API_KEY && env.PAYTECH_API_SECRET && env.API_PUBLIC_URL?.startsWith('https://'));
+const payTechReady = () => env.PAYMENTS_MODE === 'paytech' && Boolean(env.PAYTECH_API_KEY && env.PAYTECH_API_SECRET && env.API_PUBLIC_URL?.startsWith('https://') && env.APP_PUBLIC_URL?.startsWith('https://'));
 
 async function stripeRequest<T>(path: string, params?: URLSearchParams, method: 'GET' | 'POST' = 'POST'): Promise<T> {
   if (!env.STRIPE_SECRET_KEY) throw AppError.unavailable('Stripe n’est pas configuré sur GawJaay.');
