@@ -43,8 +43,8 @@ function load(): Env {
     // Refuse les secrets par défaut, les placeholders du fichier .env.example,
     // les secrets trop courts et la réutilisation d'une même clé pour les deux usages.
     assertProductionSecrets(env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET);
-    if (env.PAYMENTS_MODE === 'paytech' && (!env.PAYTECH_API_KEY || !env.PAYTECH_API_SECRET || !env.API_PUBLIC_URL?.startsWith('https://'))) {
-      throw new Error('PAYMENTS_MODE=paytech exige PAYTECH_API_KEY, PAYTECH_API_SECRET et API_PUBLIC_URL HTTPS.');
+    if (env.PAYMENTS_MODE === 'paytech' && (!env.PAYTECH_API_KEY || !env.PAYTECH_API_SECRET || !env.API_PUBLIC_URL?.startsWith('https://') || !env.APP_PUBLIC_URL?.startsWith('https://'))) {
+      throw new Error('PAYMENTS_MODE=paytech exige PAYTECH_API_KEY, PAYTECH_API_SECRET et API_PUBLIC_URL et APP_PUBLIC_URL HTTPS.');
     }
     if (env.PAYMENTS_MODE === 'stripe' && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
       throw new Error('PAYMENTS_MODE=stripe exige STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET.');
