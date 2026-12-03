@@ -33,7 +33,7 @@ import phoneRoutes from './routes/phone.routes.js';
 import sellerRoutes from './routes/sellers.routes.js';
 import listingRoutes from './routes/listings.routes.js';
 import flashOfferRoutes from './routes/flash-offers.routes.js';
-import { stripeWebhookHandler } from './routes/payments.routes.js';
+import { stripeWebhookHandler, payTechIpnHandler } from './routes/payments.routes.js';
 
 /** Corps de la sonde de disponibilité : statut du service + état de la base. */
 async function healthPayload() {
@@ -72,6 +72,14 @@ export function createApp() {
 
   // Stripe exige le corps brut pour vérifier la signature du webhook.
   app.post('/api/v1/payments/stripe/webhook', express.raw({ type: 'application/json' }), (req, res) => void stripeWebhookHandler(req, res));
+  // PayTech envoie les IPN en JSON ou en formulaire URL-encodé.
+  // Route publique sans session utilisateur, protégée par HMAC/SHA-256 PayTech.
+  app.post(
+    '/api/v1/payments/paytech/ipn',
+    express.urlencoded({ extended: false }),
+    express.json(),
+    (req, res) => void payTechIpnHandler(req, res),
+  );
 
   // Les photos produit sont transportées en data-URI base64 (bornées à ~700 Ko
   // côté validation) : la limite de corps doit les accueillir sans excès.
