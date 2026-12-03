@@ -117,7 +117,12 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
   if (order.status !== 'PENDING') throw AppError.conflict('Cette commande n’attend plus un paiement.');
   if (order.total <= 0) throw AppError.badRequest('Une commande gratuite ne nécessite pas de paiement.');
 
-  // Invalider les anciennes sessions encore en attente avant d'en créer une nouvelle.\n  await prisma.orderPayment.updateMany({\n    where: { orderId: order.id, method: 'CARD', status: 'PENDING' },\n    data: { status: 'FAILED' },\n  });\n  const refCommand = `GW-${order.id}-${crypto.randomUUID()}`;
+  // Invalider les anciennes sessions encore en attente avant d'en créer une nouvelle.
+  await prisma.orderPayment.updateMany({
+    where: { orderId: order.id, method: 'CARD', status: 'PENDING' },
+    data: { status: 'FAILED' },
+  });
+  const refCommand = `GW-${order.id}-${crypto.randomUUID()}`;
   const baseUrl = env.APP_PUBLIC_URL!.replace(/\/$/, '');
   const payment = await prisma.orderPayment.create({
     data: { orderId: order.id, amount: order.total, method: 'CARD', status: 'PENDING', reference: refCommand },
