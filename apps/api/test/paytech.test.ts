@@ -138,6 +138,7 @@ describe('PayTech checkout et IPN', () => {
     const insecure = await request(app).post('/api/v1/payments/paytech/checkout')
       .set({ Authorization: `Bearer ${first.org.token}` }).send({ orderId: first.orderId });
     expect(insecure.status).toBe(503);
+    expect(await prisma.orderPayment.count({ where: { orderId: first.orderId, method: 'PAYTECH' } })).toBe(0);
 
     const second = await createPendingOrder();
     env.API_PUBLIC_URL = 'https://gawjaay-api.example.test';
@@ -145,6 +146,7 @@ describe('PayTech checkout et IPN', () => {
     const untrustedHost = await request(app).post('/api/v1/payments/paytech/checkout')
       .set({ Authorization: `Bearer ${second.org.token}` }).send({ orderId: second.orderId });
     expect(untrustedHost.status).toBe(503);
+    expect(await prisma.orderPayment.count({ where: { orderId: second.orderId, method: 'PAYTECH' } })).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
