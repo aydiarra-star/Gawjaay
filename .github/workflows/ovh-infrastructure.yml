@@ -86,28 +86,29 @@ jobs:
           CREATE TABLE backup_probe (id integer PRIMARY KEY, label text NOT NULL);
           INSERT INTO backup_probe VALUES (1, 'boutique-bakel'), (2, 'commande-test'), (3, 'stock-42');
           SQL
-      - name: Create age key and private MinIO bucket
+      - name: Create age key and private SeaweedFS S3 endpoint
         run: |
-          docker run --detach --name gawjaay-minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            minio/minio:latest server /data
+          docker run --detach --name gawjaay-s3mock -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=test-access-key \
+            -e AWS_SECRET_ACCESS_KEY=test-secret-key \
+            chrislusf/seaweedfs:latest server -s3
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/live; then break; fi
+            if curl --silent --output /dev/null http://127.0.0.1:8333/; then break; fi
             sleep 2
           done
           age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
           chmod 600 "$RUNNER_TEMP/gawjaay-age-identity.txt"
           echo "BACKUP_AGE_RECIPIENT=$(age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")" >> "$GITHUB_ENV"
           echo "RESTORE_AGE_IDENTITY_FILE=$RUNNER_TEMP/gawjaay-age-identity.txt" >> "$GITHUB_ENV"
-          aws --endpoint-url http://127.0.0.1:9000 --region us-east-1 s3 mb s3://gawjaay-backups
+          aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 mb s3://gawjaay-backups
       - name: Back up, upload, download, decrypt and restore
         env:
-          AWS_ACCESS_KEY_ID: minioadmin
-          AWS_SECRET_ACCESS_KEY: minioadmin
+          AWS_ACCESS_KEY_ID: test-access-key
+          AWS_SECRET_ACCESS_KEY: test-secret-key
           AWS_DEFAULT_REGION: us-east-1
           BACKUP_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_source
           RESTORE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_restore
-          OVH_S3_ENDPOINT: http://127.0.0.1:9000
+          OVH_S3_ENDPOINT: http://127.0.0.1:8333
           OVH_S3_REGION: us-east-1
           OVH_S3_BUCKET: gawjaay-backups
           RESTORE_CONFIRM: RESTORE_TO_EMPTY_DATABASE
