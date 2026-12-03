@@ -120,6 +120,21 @@ jobs:
           chmod 600 "$RUNNER_TEMP/backup-test.env"
           docker run --rm --network host --user 0:0 --env-file "$RUNNER_TEMP/backup-test.env" \
             gawjaay-backup-tools aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 mb s3://gawjaay-backups
+      - name: Reject insecure remote S3 endpoints
+        run: |
+          if docker run --rm --user 0:0 -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e OVH_S3_ENDPOINT=http://s3.example.com \
+            gawjaay-backup-tools bash ops/ovh/backup.sh; then
+            echo "ERREUR: la sauvegarde aurait dû refuser un endpoint HTTP distant." >&2
+            exit 1
+          fi
+          if docker run --rm --user 0:0 -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e OVH_S3_ENDPOINT=http://s3.example.com \
+            -e RESTORE_S3_KEY=daily/gawjaay-20260101T000000Z.dump.age \
+            gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser un endpoint HTTP distant." >&2
+            exit 1
+          fi
       - name: Back up, upload, download, decrypt and restore
         run: |
           output="$(docker run --rm --network host --user 0:0 \
@@ -137,6 +152,29 @@ jobs:
             echo "ERREUR: une base sans tables ne doit pas produire de sauvegarde." >&2
             exit 1
           fi
+          # Le script doit refuser un manifeste altéré avant toute écriture en base.
+          manifest_path="$RUNNER_TEMP/backup-manifest.json"
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "s3://gawjaay-backups/$key.manifest.json" "$manifest_path"
+          jq '.sha256 = "0000000000000000000000000000000000000000000000000000000000000000"' \
+            "$manifest_path" > "$manifest_path.tampered"
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path.tampered" "s3://gawjaay-backups/$key.manifest.json"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
+            gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser un manifeste altéré." >&2
+            exit 1
+          fi
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path" "s3://gawjaay-backups/$key.manifest.json"
           docker run --rm --network host --user 0:0 \
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
