@@ -100,6 +100,9 @@ jobs:
           chmod 600 "$RUNNER_TEMP/gawjaay-age-identity.txt"
           echo "BACKUP_AGE_RECIPIENT=$(age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")" >> "$GITHUB_ENV"
           echo "RESTORE_AGE_IDENTITY_FILE=$RUNNER_TEMP/gawjaay-age-identity.txt" >> "$GITHUB_ENV"
+          export AWS_ACCESS_KEY_ID=test-access-key
+          export AWS_SECRET_ACCESS_KEY=test-secret-key
+          export AWS_DEFAULT_REGION=us-east-1
           aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 mb s3://gawjaay-backups
       - name: Back up, upload, download, decrypt and restore
         env:
