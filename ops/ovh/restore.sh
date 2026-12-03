@@ -40,6 +40,14 @@ expected_sha="$(jq -er '.sha256' "$manifest")"
 actual_sha="$(sha256sum "$encrypted" | awk '{print $1}')"
 [[ "$actual_sha" == "$expected_sha" ]] || { echo "SHA-256 invalide: restauration annulée." >&2; exit 1; }
 
+server_major="$(psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT current_setting('server_version_num')::int / 10000")"
+client_major="$(pg_restore --version | awk '{print $3}' | cut -d. -f1)"
+manifest_major="$(jq -er '.postgresMajor' "$manifest")"
+if [[ "$server_major" != "$client_major" || "$server_major" != "$manifest_major" ]]; then
+  echo "Version majeure incompatible: cible=$server_major, pg_restore=$client_major, sauvegarde=$manifest_major." >&2
+  exit 1
+fi
+
 age --decrypt --identity "$RESTORE_AGE_IDENTITY_FILE" --output "$dump" "$encrypted"
 pg_restore --list "$dump" >/dev/null
 
