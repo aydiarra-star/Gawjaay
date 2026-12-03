@@ -26,6 +26,7 @@ jobs:
         run: |
           cp ops/ovh/.env.example ops/ovh/.env
           cp ops/ovh/backup.env.example ops/ovh/backup.env
+          cp ops/ovh/backup.env.example ops/ovh/backup.env
           sed -i 's|APP_DOMAIN=app.gawjaay.sn|APP_DOMAIN=localhost|' ops/ovh/.env
           sed -i 's|FRONTEND_URL=https://app.gawjaay.sn|FRONTEND_URL=https://localhost|' ops/ovh/.env
           sed -i 's|REPLACE_WITH_openssl_rand_hex_32|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|g' ops/ovh/.env
@@ -74,9 +75,9 @@ jobs:
         run: docker build -f ops/ovh/Dockerfile.backup -t gawjaay-backup-tools .
       - name: Create source and empty restore databases
         run: |
-          until docker run --rm --network host gawjaay-backup-tools pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
+          until docker run --rm --network host --user 0:0 gawjaay-backup-tools pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
           for database in gawjaay_source gawjaay_restore gawjaay_nonempty; do
-            docker run --rm --network host -e PGPASSWORD=postgres gawjaay-backup-tools createdb -h 127.0.0.1 -U postgres "$database"
+            docker run --rm --network host --user 0:0 -e PGPASSWORD=postgres gawjaay-backup-tools createdb -h 127.0.0.1 -U postgres "$database"
           done
           docker run --rm --network host -e PGPASSWORD=postgres gawjaay-backup-tools \
             psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -v ON_ERROR_STOP=1 \
@@ -94,7 +95,7 @@ jobs:
             if curl --silent --output /dev/null http://127.0.0.1:8333/; then break; fi
             sleep 2
           done
-          docker run --rm -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
+          docker run --rm --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
             age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
           recipient="$(docker run --rm -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
             age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")"
@@ -112,11 +113,11 @@ jobs:
           RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE
           EOF
           chmod 600 "$RUNNER_TEMP/backup-test.env"
-          docker run --rm --network host --env-file "$RUNNER_TEMP/backup-test.env" \
+          docker run --rm --network host --user 0:0 --env-file "$RUNNER_TEMP/backup-test.env" \
             gawjaay-backup-tools aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 mb s3://gawjaay-backups
       - name: Back up, upload, download, decrypt and restore
         run: |
-          output="$(docker run --rm --network host \
+          output="$(docker run --rm --network host --user 0:0 \
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" \
             gawjaay-backup-tools bash ops/ovh/backup.sh)"
