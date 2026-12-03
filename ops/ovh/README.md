@@ -74,7 +74,7 @@ Le résultat attendu est `PREFLIGHT_STATUS=verified`. Le préflight refuse notam
 
 ## Sauvegarde indépendante Neon ou PostgreSQL OVH → Object Storage OVH
 
-La sauvegarde utilise `pg_dump` au format custom, chiffre le flux avec age **avant transfert**, l'envoie vers un bucket S3 OVH et relit le fichier distant pour vérifier son SHA-256. Le manifeste ne contient ni URL de connexion ni secret.
+La sauvegarde utilise `pg_dump` au format custom, chiffre le flux avec age **avant transfert**, l'envoie vers un bucket S3 OVH et relit le fichier distant pour vérifier son SHA-256. Le manifeste vérifie aussi la taille, la version PostgreSQL, le nombre et la liste exacte des tables publiques restaurées. Il ne contient ni URL de connexion ni secret.
 
 L'endpoint Object Storage Paris documenté par OVHcloud est `https://s3.eu-west-par.io.cloud.ovh.net` (région `eu-west-par`). Voir [la documentation officielle des endpoints et régions](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-location).
 
