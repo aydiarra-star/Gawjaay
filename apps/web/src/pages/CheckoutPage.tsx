@@ -36,9 +36,9 @@ export function CheckoutPage() {
   const requiresDeliveryAddress = false; // Retrait en boutique prioritaire ; adresse facultative.
 
   useEffect(() => {
-    void api.get<{ onlinePaymentEnabled: boolean }>('/payments/capabilities', { publicRoute: true })
-      .then((data) => setStripeAvailable(data.onlinePaymentEnabled))
-      .catch(() => setStripeAvailable(false));
+    void api.get<{ onlinePaymentEnabled: boolean; mode: 'paytech' | 'stripe' | 'disabled' }>('/payments/capabilities', { publicRoute: true })
+      .then(setOnlinePayment)
+      .catch(() => setOnlinePayment({ onlinePaymentEnabled: false, mode: 'disabled' }));
   }, []);
 
   async function submit(e: FormEvent) {
