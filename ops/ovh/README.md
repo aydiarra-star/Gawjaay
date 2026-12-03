@@ -51,7 +51,8 @@ docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
 ```bash
 docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d db
 # Exécuter ensuite la procédure « Test de restauration » sur la base gawjaay.
-# Puis contrôler l'historique et les checksums avec le préflight.
+# Après l'export Neon, remettre BACKUP_DATABASE_URL sur le PostgreSQL OVH local.
+# Puis contrôler l'historique et les checksums de la base restaurée avec le préflight.
 docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
   --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh
 docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d api web
