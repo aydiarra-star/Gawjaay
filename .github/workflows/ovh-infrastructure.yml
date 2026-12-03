@@ -69,10 +69,23 @@ jobs:
           --health-retries 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostgreSQL client, age, AWS CLI and jq
+      - name: Install age, AWS CLI and jq; pin PostgreSQL 16 client
         run: |
           sudo apt-get update
-          sudo apt-get install -y age awscli postgresql-client-16 jq
+          sudo apt-get install -y age awscli jq
+          # Ubuntu runner images may not publish postgresql-client-16 in their
+          # default repositories. Use the official PostgreSQL 16 image so
+          # pg_dump/pg_restore/psql always match the tested server major.
+          docker pull postgres:16
+          mkdir -p "$RUNNER_TEMP/pg16-bin"
+          for tool in pg_dump pg_restore psql createdb pg_isready; do
+            cat > "$RUNNER_TEMP/pg16-bin/$tool" <<EOF
+          #!/usr/bin/env bash
+          exec docker run --rm --network host -e PGPASSWORD="${PGPASSWORD:-}" postgres:16 $tool "\$@"
+          EOF
+            chmod 0755 "$RUNNER_TEMP/pg16-bin/$tool"
+          done
+          echo "$RUNNER_TEMP/pg16-bin" >> "$GITHUB_PATH" jq
       - name: Create source and empty restore databases
         env:
           PGPASSWORD: postgres
