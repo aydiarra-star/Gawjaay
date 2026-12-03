@@ -9,7 +9,7 @@ for name in "${required[@]}"; do
     exit 2
   fi
 done
-for command in pg_dump age aws jq sha256sum; do
+for command in pg_dump psql age aws jq sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "Commande requise absente: $command" >&2; exit 2; }
 done
 
@@ -24,6 +24,19 @@ filename="gawjaay-$stamp.dump.age"
 key="daily/$filename"
 archive="$work_dir/$filename"
 manifest="$work_dir/$filename.manifest.json"
+
+# Refuser une base vide et un client pg_dump d'une autre version majeure.
+server_major="$(psql "$BACKUP_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT current_setting('server_version_num')::int / 10000")"
+client_major="$(pg_dump --version | awk '{print $3}' | cut -d. -f1)"
+if [[ "$server_major" != "$client_major" ]]; then
+  echo "Version majeure incompatible: serveur PostgreSQL $server_major, pg_dump $client_major." >&2
+  exit 1
+fi
+table_count="$(psql "$BACKUP_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
+if [[ "$table_count" -lt 1 ]]; then
+  echo "Sauvegarde refusée: aucune table applicative dans le schéma public." >&2
+  exit 1
+fi
 
 # pg_dump produit un snapshot PostgreSQL cohérent. age chiffre AVANT tout transfert.
 pg_dump --format=custom --no-owner --no-acl "$BACKUP_DATABASE_URL" \
