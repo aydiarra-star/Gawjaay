@@ -16,6 +16,11 @@ const schema = z.object({
   JWT_REFRESH_EXPIRES: z.string().default('7d'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
   PAYMENTS_MODE: z.enum(['disabled', 'stripe']).default('disabled'),
+  PAYTECH_MODE: z.enum(['disabled', 'test', 'prod']).default('disabled'),
+  PAYTECH_API_KEY: z.string().optional(),
+  PAYTECH_API_SECRET: z.string().optional(),
+  PAYTECH_API_URL: z.string().url().default('https://paytech.sn/api'),
+  API_PUBLIC_URL: z.string().url().optional(),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   APP_PUBLIC_URL: z.string().url().optional(),
@@ -45,6 +50,9 @@ function load(): Env {
     }
     if (env.PAYMENTS_MODE === 'stripe' && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
       throw new Error('PAYMENTS_MODE=stripe exige STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET.');
+    }
+    if (env.PAYTECH_MODE !== 'disabled' && (!env.PAYTECH_API_KEY || !env.PAYTECH_API_SECRET || !env.API_PUBLIC_URL || !env.APP_PUBLIC_URL)) {
+      throw new Error('PAYTECH_MODE actif exige PAYTECH_API_KEY, PAYTECH_API_SECRET, API_PUBLIC_URL et APP_PUBLIC_URL.');
     }
   }
 
