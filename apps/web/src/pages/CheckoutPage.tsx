@@ -27,8 +27,9 @@ export function CheckoutPage() {
   const [region, setRegion] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'MANUAL' | 'CARD'>('MANUAL');
+  const [paymentMethod, setPaymentMethod] = useState<'MANUAL' | 'CARD' | 'PAYTECH'>('MANUAL');
   const [stripeAvailable, setStripeAvailable] = useState(false);
+  const [payTechAvailable, setPayTechAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const paymentCancelled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('payment') === 'cancelled';
@@ -36,9 +37,12 @@ export function CheckoutPage() {
   const requiresDeliveryAddress = false; // Retrait en boutique prioritaire ; adresse facultative.
 
   useEffect(() => {
-    void api.get<{ onlinePaymentEnabled: boolean }>('/payments/capabilities', { publicRoute: true })
-      .then((data) => setStripeAvailable(data.onlinePaymentEnabled))
-      .catch(() => setStripeAvailable(false));
+    void api.get<{ onlinePaymentEnabled: boolean; stripeEnabled?: boolean; payTechEnabled?: boolean }>('/payments/capabilities', { publicRoute: true })
+      .then((data) => {
+        setStripeAvailable(data.stripeEnabled ?? data.onlinePaymentEnabled);
+        setPayTechAvailable(Boolean(data.payTechEnabled));
+      })
+      .catch(() => { setStripeAvailable(false); setPayTechAvailable(false); });
   }, []);
 
   async function submit(e: FormEvent) {
@@ -63,6 +67,11 @@ export function CheckoutPage() {
       });
       if (paymentMethod === 'CARD') {
         const payment = await api.post<{ checkoutUrl: string }>('/payments/stripe/checkout', { orderId: res.orderId });
+        window.location.assign(payment.checkoutUrl);
+        return;
+      }
+      if (paymentMethod === 'PAYTECH') {
+        const payment = await api.post<{ checkoutUrl: string }>('/payments/paytech/checkout', { orderId: res.orderId });
         window.location.assign(payment.checkoutUrl);
         return;
       }
@@ -164,11 +173,13 @@ export function CheckoutPage() {
           </div>
           <div className="field">
             <label htmlFor="c-payment">Paiement</label>
-            <select id="c-payment" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'MANUAL' | 'CARD')}>
+            <select id="c-payment" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'MANUAL' | 'CARD' | 'PAYTECH')}>
               <option value="MANUAL">Payer auprès du vendeur</option>
               {stripeAvailable && <option value="CARD">Carte bancaire · Stripe</option>}
+              {payTechAvailable && <option value="PAYTECH">PayTech · Wave, Orange Money, Free Money, Wizall, carte</option>}
             </select>
             {paymentMethod === 'CARD' && <p className="field-hint">Vous serez redirigé vers Stripe pour un paiement sécurisé. La commande sera confirmée après validation du paiement.</p>}
+            {paymentMethod === 'PAYTECH' && <p className="field-hint">Vous serez redirigé vers la page sécurisée PayTech pour choisir Wave, Orange Money, Free Money, Wizall ou carte. La commande ne sera confirmée qu’après notification authentifiée de PayTech.</p>}
           </div>
           <p className="field-hint">
             Retrait en boutique. {requiresDeliveryAddress ? '' : 'La livraison n’est pas proposée ici : le vendeur vous contacte pour convenir des modalités.'}

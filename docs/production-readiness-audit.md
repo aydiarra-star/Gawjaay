@@ -50,8 +50,8 @@ Le plan Free est suffisant pour un pilote très léger et une démonstration ; i
 ## Périmètre produit du pilote
 
 - **Fournisseurs :** fiches internes par boutique (contacts, achats, dettes). Un fournisseur n'est pas un compte utilisateur externe dans le MVP ; le portail autonome ne bloque pas le pilote.
-- **Paiements :** espèces, paiement à la livraison et enregistrement manuel d'un paiement Wave/Orange Money par le commerçant. Aucun paiement automatique n'est activé ; aucun statut payé ne doit être inventé.
-- **Passerelles futures :** Wave Business et Orange Money Web Payment nécessitent onboarding marchand et permissions ; PayTech demande validation et justificatifs ; PayDunya prélève des frais transactionnels. Aucun branchement réel sans comptes, clés et validation commerciale.
+- **Paiements :** espèces, paiement à la livraison et enregistrement manuel de Wave/Orange Money/Free Money/Wizall restent disponibles. L'adaptateur PayTech (checkout hébergé + IPN authentifiée) est développé dans la PR dédiée ; `PAYTECH_MODE=disabled` par défaut. Aucun paiement n'est considéré comme encaissé avant IPN valide.
+- **Activation PayTech :** nécessite `PAYTECH_API_KEY`, `PAYTECH_API_SECRET`, `API_PUBLIC_URL` et `APP_PUBLIC_URL` dans les secrets d'environnement serveur. Le mode Sandbox (`PAYTECH_MODE=test`) est réservé aux essais internes et débite un montant de test aléatoire entre 100 et 150 FCFA ; la production (`PAYTECH_MODE=prod`) exige l'activation du compte marchand par PayTech et les justificatifs demandés. Les clés ne doivent jamais être exposées au frontend.
 - **Abonnements :** désactivés ; pas de facturation récurrente.
 - **Vendeurs :** profils boutique et bana-bana déclaratifs, pas de certification officielle.
 
