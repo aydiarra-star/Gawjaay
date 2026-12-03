@@ -135,4 +135,4 @@ Toujours restaurer dans une base vide de test, vérifier les migrations, les nom
 
 ## Dépendances d'exploitation
 
-Installer sur le VPS : Docker Engine + Compose, `postgresql-client` (pg_dump/pg_restore/psql), `age`, `awscli`, `jq`. Utiliser un utilisateur système dédié au déploiement et des fichiers de secrets en permissions 600.
+Installer sur le VPS : Docker Engine + Compose, `postgresql-client-16` (pg_dump/pg_restore/psql, même version majeure que le serveur), `age`, `awscli`, `jq`. Utiliser un utilisateur système dédié au déploiement et des fichiers de secrets en permissions 600.
