@@ -9,7 +9,20 @@ for name in "${required[@]}"; do
     exit 2
   fi
 done
-for command in pg_dump psql age aws jq sha256sum; do
+
+# Ne jamais transmettre les identifiants S3 en clair. HTTP est toléré uniquement
+# pour l'émulateur local utilisé par les tests automatisés.
+case "$OVH_S3_ENDPOINT" in
+  https://*) ;;
+  http://127.0.0.1|http://127.0.0.1:*|http://localhost|http://localhost:*)
+    ;;
+  *)
+    echo "Endpoint S3 refusé: HTTPS obligatoire hors émulateur local." >&2
+    exit 2
+    ;;
+esac
+
+for command in pg_dump psql age aws jq sha256sum cmp; do
   command -v "$command" >/dev/null 2>&1 || { echo "Commande requise absente: $command" >&2; exit 2; }
 done
 
@@ -73,6 +86,20 @@ if [[ "$remote_sha" != "$sha" ]]; then
   echo "ÉCHEC: le SHA-256 de la copie distante ne correspond pas." >&2
   exit 1
 fi
+
+# Vérifier aussi le manifeste : une archive sans manifeste lisible n'est pas
+# une sauvegarde restaurable et ne doit pas être annoncée comme vérifiée.
+remote_manifest="$work_dir/remote.manifest.json"
+aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
+  s3 cp "s3://$OVH_S3_BUCKET/$key.manifest.json" "$remote_manifest" --only-show-errors
+if ! cmp -s "$manifest" "$remote_manifest"; then
+  echo "ÉCHEC: le manifeste distant diffère du manifeste généré." >&2
+  exit 1
+fi
+jq -e --arg file "$filename" --arg sha "$sha" --arg major "$server_major" \
+  --argjson bytes "$bytes" --argjson tables "$table_count" \
+  '.format == "gawjaay-encrypted-pg-dump-v1" and .encryption == "age" and .file == $file and .sha256 == $sha and .bytes == $bytes and .postgresMajor == $major and .publicTables == $tables' \
+  "$remote_manifest" >/dev/null
 
 echo "BACKUP_STATUS=verified"
 echo "BACKUP_KEY=$key"
