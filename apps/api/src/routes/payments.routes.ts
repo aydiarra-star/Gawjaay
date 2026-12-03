@@ -42,7 +42,7 @@ router.get('/capabilities', asyncHandler(async (_req, res) => {
     mode: online ? (payTechReady() ? 'paytech' : 'stripe') : 'disabled',
     notice: online
       ? (payTechReady() ? 'Paiement en ligne PayTech activé : carte et moyens mobiles disponibles selon le contrat marchand. Confirmation uniquement après IPN authentifiée.' : 'Carte bancaire en ligne disponible via Stripe. La commande reste pilotée par GawJaay et le stock est confirmé après paiement validé par Stripe.')
-      : 'Les règlements espèces, Wave, Orange Money, Free Money, Wizall et crédit restent disponibles. Le paiement carte sera activé dès que Stripe est configuré.',
+      : 'Les règlements espèces, Wave, Orange Money, Free Money, Wizall et crédit restent disponibles. Le paiement en ligne sera activé dès que PayTech ou Stripe sera configuré.',
     methods,
   });
 }));
@@ -140,7 +140,6 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
         target_payment: 'Carte Bancaire, Orange Money, Wave, Free Money, Wizall',
         env: env.PAYTECH_ENV,
         ipn_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
-        refund_notif_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
         refund_notif_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
         success_url: `${baseUrl}/orders/${order.id}?payment=pending`,
         cancel_url: `${baseUrl}/orders/${order.id}?payment=cancelled`,
