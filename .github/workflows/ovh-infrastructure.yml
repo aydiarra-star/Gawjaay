@@ -54,7 +54,7 @@ jobs:
         run: |
           output="$(docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
             --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh)"
-          printf '%s\\n' "$output"
+          printf '%s\n' "$output"
           grep -Fxq 'PREFLIGHT_STATUS=verified' <<< "$output"
           grep -Fxq 'POSTGRES_MAJOR=16' <<< "$output"
           grep -Fxq 'APPLIED_MIGRATIONS=7' <<< "$output"
@@ -62,7 +62,7 @@ jobs:
       - name: Reject migration checksum drift before export
         run: |
           cp -a apps/api/prisma/migrations "$RUNNER_TEMP/migrations-corrupt"
-          printf '\\n-- intentional CI checksum-drift probe\\n' >> "$RUNNER_TEMP/migrations-corrupt/20261003_phase_a_core/migration.sql"
+          printf '\n-- intentional CI checksum-drift probe\n' >> "$RUNNER_TEMP/migrations-corrupt/20261003_phase_a_core/migration.sql"
           if docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
             -e PREFLIGHT_MIGRATIONS_DIR=/tmp/migrations-corrupt \
             -v "$RUNNER_TEMP/migrations-corrupt:/tmp/migrations-corrupt:ro" \
