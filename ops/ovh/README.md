@@ -57,17 +57,18 @@ L'endpoint Object Storage Paris documenté par OVHcloud est `https://s3.eu-west-
 Créer une clé age :
 
 ```bash
-age-keygen -o /root/gawjaay-backup-identity.txt
-age-keygen -y /root/gawjaay-backup-identity.txt
-chmod 600 /root/gawjaay-backup-identity.txt
+# Sur un poste de confiance (pas sur le VPS)
+age-keygen -o "$HOME/gawjaay-backup-identity.txt"
+age-keygen -y "$HOME/gawjaay-backup-identity.txt"
+chmod 600 "$HOME/gawjaay-backup-identity.txt"
 ```
 
-Conserver l'identité privée hors du VPS (gestionnaire de secrets ou support hors ligne chiffré). Seule la clé publique `age1...` est renseignée dans `BACKUP_AGE_RECIPIENT`.
+Conserver l'identité privée hors du VPS (gestionnaire de secrets ou support hors ligne chiffré). Ne jamais la copier sur le serveur pour les sauvegardes courantes. Seule la clé publique `age1...` est renseignée dans `BACKUP_AGE_RECIPIENT`. Pour une restauration, exécuter le script depuis un poste de confiance ou transférer temporairement l'identité par un canal sécurisé.
 
 Copier `ops/ovh/backup.env.example` vers `ops/ovh/backup.env`, le protéger avec `chmod 600`, puis renseigner :
 - `BACKUP_DATABASE_URL` : pour la première sauvegarde indépendante, URL Neon directe **sans** suffixe `-pooler`; après migration, URL du PostgreSQL OVH.
 - `OVH_S3_BUCKET` : nom de bucket réellement créé, privé.
-- `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` : identifiants S3 dédiés, droits minimaux.
+- `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` : identifiants S3 dédiés, limités à `PutObject` et `GetObject` sur le préfixe `daily/`. Ne pas accorder `DeleteObject` à l'identité utilisée par le job ; la rétention est gérée séparément par la politique du bucket.
 - `BACKUP_AGE_RECIPIENT` : clé publique age.
 
 Exécuter manuellement avant de planifier :
@@ -79,7 +80,7 @@ set +a
 bash ops/ovh/backup.sh
 ```
 
-Le script doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis planifient ensuite une exécution quotidienne à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes.
+Le script doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis planifient ensuite une exécution quotidienne à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes. Les outils `pg_dump` et `pg_restore` doivent rester sur la même version majeure que le serveur PostgreSQL (seize dans cette configuration).
 
 ### Rétention
 
