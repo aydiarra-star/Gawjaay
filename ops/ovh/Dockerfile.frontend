@@ -1,0 +1,21 @@
+# Build the existing React application for a root-domain deployment.
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN npm ci
+
+COPY packages/shared packages/shared
+COPY apps/web apps/web
+RUN npm run build:shared \
+ && VITE_BASE_PATH=/ npm run build:web \
+ && sed -i "s|apiUrl: '',|apiUrl: '/api/v1',|" apps/web/dist/config.js \
+ && grep -Fq "apiUrl: '/api/v1'" apps/web/dist/config.js
+
+# Caddy serves the static frontend and proxies /api/* to the private API.
+FROM caddy:2-alpine
+COPY --from=build /app/apps/web/dist /srv
+COPY ops/ovh/Caddyfile /etc/caddy/Caddyfile
