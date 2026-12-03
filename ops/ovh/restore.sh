@@ -90,7 +90,7 @@ pg_restore --exit-on-error --single-transaction --no-owner --no-acl --dbname="$R
 restored_tables="$(psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
 actual_table_names="$(psql "$RESTORE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc \
-  "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name" | jq -c -R -s 'split("\\n") | map(select(length > 0))')"
+  "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name" | jq -c -R -s 'split("\n") | map(select(length > 0))')"
 if [[ "$restored_tables" != "$expected_tables" || "$actual_table_names" != "$expected_table_names" ]]; then
   echo "ÉCHEC: inventaire des tables restaurées différent du manifeste." >&2
   exit 1
