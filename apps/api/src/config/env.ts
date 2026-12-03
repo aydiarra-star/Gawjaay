@@ -54,6 +54,22 @@ function load(): Env {
     if (env.PAYTECH_MODE !== 'disabled' && (!env.PAYTECH_API_KEY || !env.PAYTECH_API_SECRET || !env.API_PUBLIC_URL || !env.APP_PUBLIC_URL)) {
       throw new Error('PAYTECH_MODE actif exige PAYTECH_API_KEY, PAYTECH_API_SECRET, API_PUBLIC_URL et APP_PUBLIC_URL.');
     }
+    if (env.PAYTECH_MODE === 'test') {
+      throw new Error('PAYTECH_MODE=test est interdit sur le serveur public de production ; utilisez un environnement de préproduction.');
+    }
+    if (env.PAYTECH_MODE === 'prod') {
+      const publicUrls = [env.API_PUBLIC_URL, env.APP_PUBLIC_URL];
+      if (publicUrls.some((value) => {
+        if (!value) return true;
+        try { return new URL(value).protocol !== 'https:'; } catch { return true; }
+      })) {
+        throw new Error('PayTech en production exige API_PUBLIC_URL et APP_PUBLIC_URL en HTTPS.');
+      }
+      const apiUrl = new URL(env.PAYTECH_API_URL);
+      if (apiUrl.protocol !== 'https:' || apiUrl.hostname !== 'paytech.sn' || apiUrl.pathname.replace(/\\/$/, '') !== '/api') {
+        throw new Error('PAYTECH_API_URL doit pointer vers https://paytech.sn/api.');
+      }
+    }
   }
 
   return env;
