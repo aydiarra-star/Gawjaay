@@ -36,6 +36,9 @@ function credentialsReady(): boolean {
 }
 
 function validatePayTechConfiguration(): { apiBase: URL; apiPublicUrl: URL; appPublicUrl: URL } {
+  if (env.NODE_ENV === 'production' && env.PAYTECH_MODE !== 'prod') {
+    throw AppError.unavailable('Le mode Sandbox PayTech est interdit sur le serveur de production.');
+  }
   if (env.PAYTECH_MODE === 'disabled' || !credentialsReady()) {
     throw AppError.unavailable('Le paiement PayTech n’est pas configuré.');
   }
