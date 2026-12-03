@@ -53,6 +53,22 @@ services:
       start_period: 90s
     networks: [edge, backend]
 
+  backup:
+    profiles: ["backup"]
+    build:
+      context: ../..
+      dockerfile: ops/ovh/Dockerfile.backup
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./backup.env
+    environment:
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:?BACKUP_DATABASE_URL requis}
+    entrypoint: ["/usr/bin/bash", "/usr/local/bin/gawjaay-backup.sh"]
+    networks: [edge, backend]
+
   web:
     build:
       context: ../..
