@@ -35,3 +35,9 @@ blob-report/
 .idea/
 .vscode/
 *.swp
+
+# OVH deployment and backup secrets/artifacts
+ops/ovh/.env
+ops/ovh/backup.env
+ops/ovh/age-identity.txt
+ops/ovh/backups/
