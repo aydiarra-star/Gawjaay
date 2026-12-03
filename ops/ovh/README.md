@@ -29,7 +29,8 @@ Depuis la racine du dépôt :
 
 ```bash
 cp ops/ovh/.env.example ops/ovh/.env
-chmod 600 ops/ovh/.env
+cp ops/ovh/backup.env.example ops/ovh/backup.env
+chmod 600 ops/ovh/.env ops/ovh/backup.env
 openssl rand -hex 32
 ```
 
@@ -65,22 +66,22 @@ chmod 600 "$HOME/gawjaay-backup-identity.txt"
 
 Conserver l'identité privée hors du VPS (gestionnaire de secrets ou support hors ligne chiffré). Ne jamais la copier sur le serveur pour les sauvegardes courantes. Seule la clé publique `age1...` est renseignée dans `BACKUP_AGE_RECIPIENT`. Pour une restauration, exécuter le script depuis un poste de confiance ou transférer temporairement l'identité par un canal sécurisé.
 
+Renseigner dans `ops/ovh/.env` la variable `BACKUP_DATABASE_URL` : par défaut elle pointe vers le PostgreSQL privé du conteneur `db`; pour la toute première copie indépendante, la remplacer temporairement par l'URL Neon directe **sans** suffixe `-pooler` (entre guillemets). Après la migration et la restauration vérifiée, remettre la valeur locale `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public`.
+
 Copier `ops/ovh/backup.env.example` vers `ops/ovh/backup.env`, le protéger avec `chmod 600`, puis renseigner :
-- `BACKUP_DATABASE_URL` : pour la première sauvegarde indépendante, URL Neon directe **sans** suffixe `-pooler`; après migration, URL du PostgreSQL OVH.
 - `OVH_S3_BUCKET` : nom de bucket réellement créé, privé.
 - `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` : identifiants S3 dédiés, limités à `PutObject` et `GetObject` sur le préfixe `daily/`. Ne pas accorder `DeleteObject` à l'identité utilisée par le job ; la rétention est gérée séparément par la politique du bucket.
 - `BACKUP_AGE_RECIPIENT` : clé publique age.
 
+Le job s'exécute dans le profil Docker `backup`, connecté au réseau privé PostgreSQL et au réseau de sortie S3. Aucun port PostgreSQL n'est publié sur l'hôte et le VPS n'a pas besoin d'installer les clients PostgreSQL, age ou AWS CLI.
+
 Exécuter manuellement avant de planifier :
 
 ```bash
-set -a
-. ops/ovh/backup.env
-set +a
-bash ops/ovh/backup.sh
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm backup
 ```
 
-Le script doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis planifient ensuite une exécution quotidienne à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes. Les outils `pg_dump` et `pg_restore` doivent rester sur la même version majeure que le serveur PostgreSQL (seize dans cette configuration).
+Le job Docker doit terminer avec `BACKUP_STATUS=verified`. Le service et le timer systemd fournis exécutent `docker compose run --rm backup` chaque jour à 02:45 UTC, avec un délai aléatoire maximal de quinze minutes. L'image de sauvegarde embarque les outils PostgreSQL seize, age, AWS CLI et jq ; le client PostgreSQL est donc aligné sur le serveur et isolé de l'hôte.
 
 ### Rétention
 
@@ -98,8 +99,7 @@ OVHcloud documente la gestion des versions S3 ; son activation ne peut pas être
 Installer le timer après avoir créé l'utilisateur système `gawjaay`, cloné le dépôt dans `/opt/gawjaay` et créé `/etc/gawjaay/backup.env` (propriétaire `root:gawjaay`, mode `0640`) :
 
 ```bash
-sudo install -d -o root -g gawjaay -m 0750 /etc/gawjaay
-sudo install -o root -g gawjaay -m 0640 ops/ovh/backup.env /etc/gawjaay/backup.env
+sudo chmod 600 /opt/gawjaay/ops/ovh/.env /opt/gawjaay/ops/ovh/backup.env
 sudo install -m 0644 ops/ovh/gawjaay-backup.service /etc/systemd/system/
 sudo install -m 0644 ops/ovh/gawjaay-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -116,11 +116,14 @@ Le premier lancement manuel doit produire `BACKUP_STATUS=verified` avant d'activ
 Le script refuse toute restauration sans confirmation explicite et si le schéma public cible contient déjà des objets. Il n'exécute jamais `DROP` ni `pg_restore --clean`.
 
 ```bash
-export RESTORE_DATABASE_URL='postgresql://.../base_de_test_vide'
-export RESTORE_AGE_IDENTITY_FILE='/chemin/hors-vps/gawjaay-backup-identity.txt'
-export RESTORE_S3_KEY='daily/gawjaay-YYYYMMDDTHHMMSSZ.dump.age'
-export RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE
-bash ops/ovh/restore.sh
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+  --user 0:0 \
+  -v /chemin/vers/gawjaay-backup-identity.txt:/run/secrets/age-identity:ro \
+  -e RESTORE_DATABASE_URL='postgresql://USER:PASSWORD@db:5432/base_de_test_vide' \
+  -e RESTORE_AGE_IDENTITY_FILE=/run/secrets/age-identity \
+  -e RESTORE_S3_KEY='daily/gawjaay-YYYYMMDDTHHMMSSZ.dump.age' \
+  -e RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE \
+  --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-restore.sh
 ```
 
 Toujours restaurer dans une base vide de test, vérifier les migrations, les nombres de lignes et les parcours applicatifs avant d'autoriser une reprise. Ne jamais tester une restauration sur la base de production.
@@ -136,4 +139,4 @@ Toujours restaurer dans une base vide de test, vérifier les migrations, les nom
 
 ## Dépendances d'exploitation
 
-Installer sur le VPS : Docker Engine + Compose, `postgresql-client-16` (pg_dump/pg_restore/psql, même version majeure que le serveur), `age`, `awscli`, `jq`. Utiliser un utilisateur système dédié au déploiement et des fichiers de secrets en permissions 600.
+Installer sur le VPS : Docker Engine + Compose et systemd. Les outils PostgreSQL, age, AWS CLI et jq sont fournis dans l'image isolée de sauvegarde. Les fichiers `.env` et `backup.env` doivent rester en permissions 600.
