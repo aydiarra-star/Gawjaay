@@ -21,7 +21,7 @@ trap 'rm -rf "$work_dir"' EXIT
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 created_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 filename="gawjaay-$stamp.dump.age"
-key="${OVH_S3_PREFIX:-daily}/$filename"
+key="daily/$filename"
 archive="$work_dir/$filename"
 manifest="$work_dir/$filename.manifest.json"
 
