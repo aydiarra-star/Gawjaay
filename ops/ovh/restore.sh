@@ -35,6 +35,7 @@ aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
 aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
   s3 cp "s3://$OVH_S3_BUCKET/$RESTORE_S3_KEY.manifest.json" "$manifest" --only-show-errors
 
+jq -e '.format == "gawjaay-encrypted-pg-dump-v1"' "$manifest" >/dev/null
 expected_sha="$(jq -er '.sha256' "$manifest")"
 actual_sha="$(sha256sum "$encrypted" | awk '{print $1}')"
 [[ "$actual_sha" == "$expected_sha" ]] || { echo "SHA-256 invalide: restauration annulée." >&2; exit 1; }
