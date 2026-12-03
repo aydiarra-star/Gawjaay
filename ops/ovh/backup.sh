@@ -46,7 +46,7 @@ if [[ "$server_major" != "$client_major" ]]; then
   exit 1
 fi
 table_count="$(psql "$BACKUP_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
-table_names_json="$(psql "$BACKUP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name" | jq -R -s 'split("\n") | map(select(length > 0))')"
+table_names_json="$(psql "$BACKUP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name" | jq -c -R -s 'split("\n") | map(select(length > 0))')"
 if [[ "$table_count" -lt 1 ]]; then
   echo "Sauvegarde refusée: aucune table applicative dans le schéma public." >&2
   exit 1
