@@ -22,7 +22,8 @@ const schema = z.object({
   PAYTECH_ENV: z.enum(['test', 'prod']).default('test'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
-  APP_PUBLIC_URL: z.string().url().optional(),\n  API_PUBLIC_URL: z.string().url().optional(),
+  APP_PUBLIC_URL: z.string().url().optional(),
+  API_PUBLIC_URL: z.string().url().optional(),
   // Envoi transactionnel des liens de récupération via l'API HTTPS Resend.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
