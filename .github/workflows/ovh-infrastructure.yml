@@ -75,7 +75,7 @@ jobs:
       - name: Create source and empty restore databases
         run: |
           until docker run --rm --network host --user 0:0 gawjaay-backup-tools pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
-          for database in gawjaay_source gawjaay_restore gawjaay_nonempty; do
+          for database in gawjaay_source gawjaay_restore gawjaay_nonempty gawjaay_empty; do
             docker run --rm --network host --user 0:0 -e PGPASSWORD=postgres gawjaay-backup-tools createdb -h 127.0.0.1 -U postgres "$database"
           done
           docker run --rm --network host -e PGPASSWORD=postgres gawjaay-backup-tools \
@@ -123,6 +123,14 @@ jobs:
           printf '%s\n' "$output"
           key="$(printf '%s\n' "$output" | sed -n 's/^BACKUP_KEY=//p')"
           test -n "$key"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" \
+            -e BACKUP_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_empty \
+            gawjaay-backup-tools bash ops/ovh/backup.sh; then
+            echo "ERREUR: une base sans tables ne doit pas produire de sauvegarde." >&2
+            exit 1
+          fi
           docker run --rm --network host --user 0:0 \
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
