@@ -26,7 +26,6 @@ jobs:
         run: |
           cp ops/ovh/.env.example ops/ovh/.env
           cp ops/ovh/backup.env.example ops/ovh/backup.env
-          cp ops/ovh/backup.env.example ops/ovh/backup.env
           sed -i 's|APP_DOMAIN=app.gawjaay.sn|APP_DOMAIN=localhost|' ops/ovh/.env
           sed -i 's|FRONTEND_URL=https://app.gawjaay.sn|FRONTEND_URL=https://localhost|' ops/ovh/.env
           sed -i 's|REPLACE_WITH_openssl_rand_hex_32|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|g' ops/ovh/.env
@@ -97,7 +96,7 @@ jobs:
           done
           docker run --rm --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
             age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
-          recipient="$(docker run --rm -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
+          recipient="$(docker run --rm --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
             age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")"
           cat > "$RUNNER_TEMP/backup-test.env" <<EOF
           AWS_ACCESS_KEY_ID=test-access-key
@@ -124,7 +123,7 @@ jobs:
           printf '%s\n' "$output"
           key="$(printf '%s\n' "$output" | sed -n 's/^BACKUP_KEY=//p')"
           test -n "$key"
-          docker run --rm --network host \
+          docker run --rm --network host --user 0:0 \
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
             gawjaay-backup-tools bash ops/ovh/restore.sh
@@ -132,7 +131,7 @@ jobs:
             gawjaay-backup-tools psql "$RESTORE_DATABASE_URL" -Atqc \
             "SELECT string_agg(id || ':' || label, ',' ORDER BY id) FROM backup_probe")"
           test "$restored" = "1:boutique-bakel,2:commande-test,3:stock-42"
-          if docker run --rm --network host \
+          if docker run --rm --network host --user 0:0 \
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" \
             -e RESTORE_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_nonempty \
