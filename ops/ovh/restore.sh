@@ -9,6 +9,19 @@ for name in "${required[@]}"; do
     exit 2
   fi
 done
+
+# Ne jamais transmettre les identifiants S3 en clair. HTTP est toléré uniquement
+# pour l'émulateur local utilisé par les tests automatisés.
+case "$OVH_S3_ENDPOINT" in
+  https://*) ;;
+  http://127.0.0.1|http://127.0.0.1:*|http://localhost|http://localhost:*)
+    ;;
+  *)
+    echo "Endpoint S3 refusé: HTTPS obligatoire hors émulateur local." >&2
+    exit 2
+    ;;
+esac
+
 if [[ "$RESTORE_CONFIRM" != "RESTORE_TO_EMPTY_DATABASE" ]]; then
   echo "Restauration refusée: définir RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE après vérification de la cible." >&2
   exit 2
@@ -35,8 +48,12 @@ aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
 aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
   s3 cp "s3://$OVH_S3_BUCKET/$RESTORE_S3_KEY.manifest.json" "$manifest" --only-show-errors
 
-jq -e '.format == "gawjaay-encrypted-pg-dump-v1"' "$manifest" >/dev/null
-expected_sha="$(jq -er '.sha256' "$manifest")"
+jq -e '.format == "gawjaay-encrypted-pg-dump-v1" and .encryption == "age"' "$manifest" >/dev/null
+manifest_file="$(jq -er '.file | strings' "$manifest")"
+expected_file="${RESTORE_S3_KEY##*/}"
+[[ "$manifest_file" == "$expected_file" ]] || { echo "Le manifeste ne correspond pas à l'archive demandée." >&2; exit 1; }
+expected_sha="$(jq -er '.sha256 | strings' "$manifest")"
+[[ "$expected_sha" =~ ^[[:xdigit:]]{64}$ ]] || { echo "SHA-256 invalide dans le manifeste." >&2; exit 1; }
 actual_sha="$(sha256sum "$encrypted" | awk '{print $1}')"
 [[ "$actual_sha" == "$expected_sha" ]] || { echo "SHA-256 invalide: restauration annulée." >&2; exit 1; }
 
