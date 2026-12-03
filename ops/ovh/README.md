@@ -38,6 +38,23 @@ Générer trois valeurs différentes : `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`,
 
 Renseigner le nom de domaine réellement détenu dans `APP_DOMAIN` et son origine HTTPS exacte dans `FRONTEND_URL`. Ne pas démarrer la stack de production avec le domaine d'exemple.
 
+### Paiements PayTech
+
+PayTech est intégré au parcours de commande, mais reste désactivé tant que ses identifiants et URL publiques ne sont pas configurés. Pour la première recette, conserver `PAYMENTS_MODE=disabled` et ajouter dans `ops/ovh/.env` les variables suivantes depuis le dashboard marchand PayTech (ne jamais les commiter) :
+
+```dotenv
+PAYMENTS_MODE=paytech
+PAYTECH_ENV=test
+PAYTECH_API_KEY=<clé API>
+PAYTECH_API_SECRET=<clé secrète>
+API_PUBLIC_URL=https://api.votre-domaine.sn
+APP_PUBLIC_URL=https://votre-domaine.sn
+```
+
+`API_PUBLIC_URL` et `APP_PUBLIC_URL` doivent être deux URL HTTPS réellement accessibles : PayTech envoie les IPN à l'API et redirige l'acheteur vers le frontend. La clé secrète ne doit jamais être exposée au frontend. Le statut de commande ne passe à confirmé qu'après une IPN PayTech authentifiée et un montant vérifié.
+
+En environnement `test`, utiliser uniquement les transactions de test PayTech et vérifier le retour IPN. Ne passer `PAYTECH_ENV=prod` qu'après validation du compte marchand, des méthodes activées, des montants XOF, des notifications IPN et des remboursements. Les paiements manuels Wave/Orange Money/Free Money/Wizall restent disponibles indépendamment de PayTech.
+
 Valider la configuration sur le VPS :
 
 ```bash
