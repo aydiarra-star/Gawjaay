@@ -95,7 +95,6 @@ jobs:
           done
           docker run --rm -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-test \
             age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
-          chmod 600 "$RUNNER_TEMP/gawjaay-age-identity.txt"
           recipient="$(docker run --rm -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-test \
             age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")"
           cat > "$RUNNER_TEMP/backup-test.env" <<EOF
