@@ -165,7 +165,7 @@ router.post('/paytech/ipn', asyncHandler(async (req, res) => {
     res.status(403).send('Forbidden');
     return;
   }
-  if (payload.env && payload.env !== env.PAYTECH_ENV) {
+  if (payload.env !== env.PAYTECH_ENV) {
     res.status(400).send('Unexpected payment environment');
     return;
   }
