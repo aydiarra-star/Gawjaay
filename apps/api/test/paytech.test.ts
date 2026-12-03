@@ -6,6 +6,7 @@ import { prisma } from '../src/lib/prisma.js';
 import { env } from '../src/config/env.js';
 
 const original = {
+  NODE_ENV: env.NODE_ENV,
   PAYTECH_MODE: env.PAYTECH_MODE,
   PAYTECH_API_KEY: env.PAYTECH_API_KEY,
   PAYTECH_API_SECRET: env.PAYTECH_API_SECRET,
@@ -147,7 +148,16 @@ describe('PayTech checkout et IPN', () => {
       .set({ Authorization: `Bearer ${second.org.token}` }).send({ orderId: second.orderId });
     expect(untrustedHost.status).toBe(503);
     expect(await prisma.orderPayment.count({ where: { orderId: second.orderId, method: 'PAYTECH' } })).toBe(0);
+
+    const third = await createPendingOrder();
+    env.PAYTECH_API_URL = 'https://paytech.sn/api';
+    env.NODE_ENV = 'production';
+    const sandboxOnProduction = await request(app).post('/api/v1/payments/paytech/checkout')
+      .set({ Authorization: `Bearer ${third.org.token}` }).send({ orderId: third.orderId });
+    expect(sandboxOnProduction.status).toBe(503);
+    expect(await prisma.orderPayment.count({ where: { orderId: third.orderId, method: 'PAYTECH' } })).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
+    env.NODE_ENV = 'test';
   });
 
   it('confirme le paiement une seule fois après IPN HMAC valide et décrémente le stock une seule fois', async () => {
