@@ -197,6 +197,23 @@ jobs:
             --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
             aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
             "$manifest_path" "s3://gawjaay-backups/$key.manifest.json"
+          # Le manifeste doit aussi refuser un inventaire de tables falsifié.
+          jq '.publicTableNames = ["wrong_table"]' "$manifest_path" > "$manifest_path.wrong-tables"
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path.wrong-tables" "s3://gawjaay-backups/$key.manifest.json"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
+            gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser un inventaire de tables falsifié." >&2
+            exit 1
+          fi
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path" "s3://gawjaay-backups/$key.manifest.json"
           docker run --rm --network host --user 0:0 \
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
