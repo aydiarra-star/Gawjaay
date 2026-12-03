@@ -80,6 +80,8 @@ jobs:
           until pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
           createdb -h 127.0.0.1 -U postgres gawjaay_source
           createdb -h 127.0.0.1 -U postgres gawjaay_restore
+          createdb -h 127.0.0.1 -U postgres gawjaay_nonempty
+          psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -v ON_ERROR_STOP=1 -c 'CREATE TABLE keep_me (id integer PRIMARY KEY); INSERT INTO keep_me VALUES (77);'
           psql -h 127.0.0.1 -U postgres -d gawjaay_source -v ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE backup_probe (id integer PRIMARY KEY, label text NOT NULL);
           INSERT INTO backup_probe VALUES (1, 'boutique-bakel'), (2, 'commande-test'), (3, 'stock-42');
@@ -117,4 +119,10 @@ jobs:
           RESTORE_S3_KEY="$key" bash ops/ovh/restore.sh
           restored="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d gawjaay_restore -Atqc "SELECT string_agg(id || ':' || label, ',' ORDER BY id) FROM backup_probe")"
           test "$restored" = "1:boutique-bakel,2:commande-test,3:stock-42"
-          echo "Backup chiffré + transfert S3 + contrôle SHA-256 + restauration PostgreSQL : OK"
+          if RESTORE_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_nonempty RESTORE_S3_KEY="$key" bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser une cible non vide." >&2
+            exit 1
+          fi
+          kept="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -Atqc 'SELECT id FROM keep_me')"
+          test "$kept" = "77"
+          echo "Backup chiffré + transfert S3 + contrôle SHA-256 + restauration + refus cible non vide : OK"
