@@ -16,7 +16,10 @@ const schema = z.object({
   JWT_ACCESS_EXPIRES: z.string().default('15m'),
   JWT_REFRESH_EXPIRES: z.string().default('7d'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
-  PAYMENTS_MODE: z.enum(['disabled', 'stripe']).default('disabled'),
+  PAYMENTS_MODE: z.enum(['disabled', 'stripe', 'paytech']).default('disabled'),
+  PAYTECH_API_KEY: z.string().optional(),
+  PAYTECH_API_SECRET: z.string().optional(),
+  PAYTECH_ENV: z.enum(['test', 'prod']).default('test'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   APP_PUBLIC_URL: z.string().url().optional(),
@@ -39,6 +42,9 @@ function load(): Env {
     // Refuse les secrets par défaut, les placeholders du fichier .env.example,
     // les secrets trop courts et la réutilisation d'une même clé pour les deux usages.
     assertProductionSecrets(env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET);
+    if (env.PAYMENTS_MODE === 'paytech' && (!env.PAYTECH_API_KEY || !env.PAYTECH_API_SECRET || !env.APP_PUBLIC_URL?.startsWith('https://'))) {
+      throw new Error('PAYMENTS_MODE=paytech exige PAYTECH_API_KEY, PAYTECH_API_SECRET et APP_PUBLIC_URL HTTPS.');
+    }
     if (env.PAYMENTS_MODE === 'stripe' && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
       throw new Error('PAYMENTS_MODE=stripe exige STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET.');
     }
