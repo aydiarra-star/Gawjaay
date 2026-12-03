@@ -85,7 +85,7 @@ Le job Docker doit terminer avec `BACKUP_STATUS=verified`. Le service et le time
 
 ### Rétention
 
-Le fichier `lifecycle.json` propose une expiration des objets courants après 35 jours et des versions non courantes après 90 jours. L'appliquer seulement après avoir créé le bucket et vérifié la politique de conservation voulue :
+Le fichier `lifecycle.json` propose une expiration des objets courants après 35 jours et des versions non courantes après 90 jours. L'identité de sauvegarde n'a volontairement pas le droit de modifier la rétention. Pour appliquer la règle, utiliser temporairement un identifiant administrateur distinct autorisé à `PutLifecycleConfiguration`, ou configurer la règle dans l'espace client OVHcloud ; ne pas conserver cette clé administrateur dans `backup.env` :
 
 ```bash
 docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
