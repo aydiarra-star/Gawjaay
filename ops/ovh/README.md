@@ -76,7 +76,7 @@ Exécuter manuellement avant de planifier :
 set -a
 . ops/ovh/backup.env
 set +a
-ops/ovh/backup.sh
+bash ops/ovh/backup.sh
 ```
 
 Le script doit terminer avec `BACKUP_STATUS=verified`. Programmer ensuite une exécution quotidienne (cron ou systemd timer), avec journalisation sans variables d'environnement.
@@ -103,7 +103,7 @@ export RESTORE_DATABASE_URL='postgresql://.../base_de_test_vide'
 export RESTORE_AGE_IDENTITY_FILE='/chemin/hors-vps/gawjaay-backup-identity.txt'
 export RESTORE_S3_KEY='daily/gawjaay-YYYYMMDDTHHMMSSZ.dump.age'
 export RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE
-ops/ovh/restore.sh
+bash ops/ovh/restore.sh
 ```
 
 Toujours restaurer dans une base vide de test, vérifier les migrations, les nombres de lignes et les parcours applicatifs avant d'autoriser une reprise. Ne jamais tester une restauration sur la base de production.
