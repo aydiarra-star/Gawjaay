@@ -129,6 +129,25 @@ describe('PayTech checkout et IPN', () => {
     expect(await prisma.orderPayment.count({ where: { orderId, status: 'PENDING' } })).toBe(1);
   });
 
+  it('refuse toute URL publique HTTP et tout hôte API autre que PayTech avant appel réseau', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = await createPendingOrder();
+    env.API_PUBLIC_URL = 'http://gawjaay-api.example.test';
+    const insecure = await request(app).post('/api/v1/payments/paytech/checkout')
+      .set({ Authorization: `Bearer ${first.org.token}` }).send({ orderId: first.orderId });
+    expect(insecure.status).toBe(503);
+
+    const second = await createPendingOrder();
+    env.API_PUBLIC_URL = 'https://gawjaay-api.example.test';
+    env.PAYTECH_API_URL = 'https://evil.example/api';
+    const untrustedHost = await request(app).post('/api/v1/payments/paytech/checkout')
+      .set({ Authorization: `Bearer ${second.org.token}` }).send({ orderId: second.orderId });
+    expect(untrustedHost.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('confirme le paiement une seule fois après IPN HMAC valide et décrémente le stock une seule fois', async () => {
     const { org, product, orderId } = await createPendingOrder();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
