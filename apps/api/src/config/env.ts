@@ -66,7 +66,7 @@ function load(): Env {
         throw new Error('PayTech en production exige API_PUBLIC_URL et APP_PUBLIC_URL en HTTPS.');
       }
       const apiUrl = new URL(env.PAYTECH_API_URL);
-      if (apiUrl.protocol !== 'https:' || apiUrl.hostname !== 'paytech.sn' || apiUrl.pathname.replace(/\\/$/, '') !== '/api') {
+      if (apiUrl.protocol !== 'https:' || apiUrl.hostname !== 'paytech.sn' || apiUrl.pathname.replace(/\/$/, '') !== '/api') {
         throw new Error('PAYTECH_API_URL doit pointer vers https://paytech.sn/api.');
       }
     }
