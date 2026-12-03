@@ -141,6 +141,7 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
         env: env.PAYTECH_ENV,
         ipn_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
         refund_notif_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
+        refund_notif_url: `${env.API_PUBLIC_URL!.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
         success_url: `${baseUrl}/orders/${order.id}?payment=pending`,
         cancel_url: `${baseUrl}/orders/${order.id}?payment=cancelled`,
         custom_field: JSON.stringify({ orderId: order.id, paymentId: payment.id }),
@@ -170,6 +171,10 @@ router.post('/paytech/ipn', asyncHandler(async (req, res) => {
     res.status(400).send('Unexpected payment environment');
     return;
   }
+  if (typeof payload.currency !== 'string' || payload.currency.toUpperCase() !== 'XOF') {
+    res.status(400).send('Unexpected payment currency');
+    return;
+  }
   const payment = await prisma.orderPayment.findFirst({
     where: { reference: payload.ref_command, method: 'CARD' },
     include: { order: true },
@@ -179,6 +184,12 @@ router.post('/paytech/ipn', asyncHandler(async (req, res) => {
     return;
   }
   const receivedAmount = Number(payload.final_item_price ?? payload.item_price);
+  // PayTech Sandbox débite un montant de test aléatoire : authentifier l'IPN,
+  // mais ne jamais confirmer/annuler/rembourser une commande réelle en mode test.
+  if (env.PAYTECH_ENV === 'test') {
+    res.status(200).send('Sandbox IPN authenticated; no order state changed');
+    return;
+  }
   if (!Number.isSafeInteger(receivedAmount) || receivedAmount !== payment.amount) {
     res.status(400).send('Payment amount mismatch');
     return;
