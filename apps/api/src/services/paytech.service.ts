@@ -35,25 +35,14 @@ function credentialsReady(): boolean {
   return Boolean(env.PAYTECH_API_KEY && env.PAYTECH_API_SECRET);
 }
 
-function safeEqualHex(expected: string, received: unknown): boolean {
-  if (typeof received !== 'string' || !/^[a-f0-9]{64}$/i.test(received)) return false;
-  const left = Buffer.from(expected, 'hex');
-  const right = Buffer.from(received, 'hex');
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
-}
-
-export async function createPayTechCheckout(input: PayTechCheckoutInput): Promise<PayTechCheckoutResult> {
+function validatePayTechConfiguration(): { apiBase: URL; apiPublicUrl: URL; appPublicUrl: URL } {
   if (env.PAYTECH_MODE === 'disabled' || !credentialsReady()) {
     throw AppError.unavailable('Le paiement PayTech n’est pas configuré.');
   }
   if (!env.API_PUBLIC_URL || !env.APP_PUBLIC_URL) {
     throw AppError.unavailable('Les URL publiques de paiement PayTech ne sont pas configurées.');
   }
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
-    throw AppError.badRequest('Montant de paiement invalide.');
-  }
 
-  const reference = input.reference;
   let apiBase: URL;
   let apiPublicUrl: URL;
   let appPublicUrl: URL;
@@ -64,18 +53,36 @@ export async function createPayTechCheckout(input: PayTechCheckoutInput): Promis
   } catch {
     throw AppError.unavailable('Les URL publiques ou l’URL API PayTech sont invalides.');
   }
-  // Les secrets marchand ne doivent jamais être transmis à un hôte tiers.
   if (apiBase.protocol !== 'https:' || apiBase.hostname !== 'paytech.sn' || apiBase.pathname.replace(/\/$/, '') !== '/api'
     || apiBase.username || apiBase.password) {
     throw AppError.unavailable('L’URL API doit pointer vers https://paytech.sn/api.');
   }
-  // PayTech exige une IPN HTTPS ; les redirections ne doivent pas conduire vers HTTP.
   for (const publicUrl of [apiPublicUrl, appPublicUrl]) {
     if (publicUrl.protocol !== 'https:' || publicUrl.username || publicUrl.password) {
       throw AppError.unavailable('Les URL publiques PayTech doivent utiliser HTTPS.');
     }
   }
+  return { apiBase, apiPublicUrl, appPublicUrl };
+}
 
+function safeEqualHex(expected: string, received: unknown): boolean {
+  if (typeof received !== 'string' || !/^[a-f0-9]{64}$/i.test(received)) return false;
+  const left = Buffer.from(expected, 'hex');
+  const right = Buffer.from(received, 'hex');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+export function assertPayTechConfiguration(): void {
+  validatePayTechConfiguration();
+}
+
+export async function createPayTechCheckout(input: PayTechCheckoutInput): Promise<PayTechCheckoutResult> {
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
+    throw AppError.badRequest('Montant de paiement invalide.');
+  }
+
+  const { apiBase, apiPublicUrl, appPublicUrl } = validatePayTechConfiguration();
+  const reference = input.reference;
   const response = await fetch(`${apiBase.toString().replace(/\/$/, '')}/payment/request-payment`, {
     method: 'POST',
     headers: {
