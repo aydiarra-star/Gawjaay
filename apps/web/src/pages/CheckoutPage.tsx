@@ -28,7 +28,7 @@ export function CheckoutPage() {
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'MANUAL' | 'CARD'>('MANUAL');
-  const [stripeAvailable, setStripeAvailable] = useState(false);
+  const [onlinePayment, setOnlinePayment] = useState<{ onlinePaymentEnabled: boolean; mode: 'paytech' | 'stripe' | 'disabled' }>({ onlinePaymentEnabled: false, mode: 'disabled' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const paymentCancelled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('payment') === 'cancelled';
@@ -62,7 +62,7 @@ export function CheckoutPage() {
         items: cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
       });
       if (paymentMethod === 'CARD') {
-        const payment = await api.post<{ checkoutUrl: string }>('/payments/stripe/checkout', { orderId: res.orderId });
+        const payment = await api.post<{ checkoutUrl: string }>(onlinePayment.mode === 'paytech' ? '/payments/paytech/checkout' : '/payments/stripe/checkout', { orderId: res.orderId });
         window.location.assign(payment.checkoutUrl);
         return;
       }
@@ -166,9 +166,9 @@ export function CheckoutPage() {
             <label htmlFor="c-payment">Paiement</label>
             <select id="c-payment" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'MANUAL' | 'CARD')}>
               <option value="MANUAL">Payer auprès du vendeur</option>
-              {stripeAvailable && <option value="CARD">Carte bancaire · Stripe</option>}
+              {onlinePayment.onlinePaymentEnabled && <option value="CARD">{onlinePayment.mode === 'paytech' ? 'PayTech · Carte, Wave, Orange Money, Free Money, Wizall' : 'Carte bancaire · Stripe'}</option>}
             </select>
-            {paymentMethod === 'CARD' && <p className="field-hint">Vous serez redirigé vers Stripe pour un paiement sécurisé. La commande sera confirmée après validation du paiement.</p>}
+            {paymentMethod === 'CARD' && <p className="field-hint">Vous serez redirigé vers une page de paiement sécurisée. La commande sera confirmée uniquement après notification de paiement authentifiée.</p>}
           </div>
           <p className="field-hint">
             Retrait en boutique. {requiresDeliveryAddress ? '' : 'La livraison n’est pas proposée ici : le vendeur vous contacte pour convenir des modalités.'}
