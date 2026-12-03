@@ -196,23 +196,17 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
   const payment = await prisma.orderPayment.create({
     data: { orderId: order.id, amount: order.total, method: 'PAYTECH', status: 'PENDING', reference },
   });
-  try {
-    const checkout = await createPayTechCheckout({
-      orderId: order.id,
-      amount: order.total,
-      itemName: order.items.map((item) => item.name).join(', ').slice(0, 120) || 'Commande GawJaay',
-      customerName: order.customerName,
-      customerPhone: order.customerPhone,
-      reference,
-    });
-    res.status(201).json({ checkoutUrl: checkout.redirectUrl, reference: checkout.reference });
-  } catch (error) {
-    await prisma.orderPayment.updateMany({
-      where: { id: payment.id, status: 'PENDING' },
-      data: { status: 'FAILED' },
-    });
-    throw error;
-  }
+  const checkout = await createPayTechCheckout({
+    orderId: order.id,
+    amount: order.total,
+    itemName: order.items.map((item) => item.name).join(', ').slice(0, 120) || 'Commande GawJaay',
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    reference,
+  });
+  // En cas de timeout réseau, conserver PENDING : PayTech peut avoir créé la session
+  // et envoyer son IPN malgré la perte de la réponse HTTP.
+  res.status(201).json({ checkoutUrl: checkout.redirectUrl, reference: checkout.reference });
 }));
 
 export async function payTechIpnHandler(req: import('express').Request, res: import('express').Response) {
