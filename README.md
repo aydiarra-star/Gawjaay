@@ -27,7 +27,7 @@ marketplace et tableau de bord.
 | Boutique publique & marketplace | ✅ Fonctionnel (testé) |
 | Abonnements (plans & limites côté serveur) | ✅ Fonctionnel — activation des plans **payants non connectée** |
 | Encaissement **espèces, Wave, Orange Money, Free Money, Wizall** et vente à crédit | ✅ Fonctionnel (interne, sans prestataire) |
-| **Paiement par carte bancaire en ligne** | 🟡 **Stripe intégré, activation production conditionnée aux clés Stripe** |
+| **Paiement en ligne via PayTech** | 🟡 **Intégration serveur + IPN authentifiée et tests automatisés ; activation réelle conditionnée aux clés PayTech et à une recette Sandbox** |\n| **Paiement par carte via Stripe** | 🟡 **Intégration existante, activation conditionnée aux clés Stripe** |
 
 **Aucune donnée fictive n'est présentée comme réelle.** Le tableau de bord affiche `0` tant
 qu'aucune vente réelle n'existe. Le jeu de démonstration (`prisma/seed.ts`) est explicitement
@@ -151,10 +151,10 @@ Résultats historiques consignés localement (ils ne remplacent pas les checks G
 | `HOST` | Interface d'écoute (`0.0.0.0` par défaut, adapté aux proxys/hébergeurs) |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Secrets de signature (≥ 32 caractères en production) |
 | `FRONTEND_URL` | Origine(s) autorisée(s) par CORS (séparées par des virgules) |
-| `PAYMENTS_MODE` | `disabled` (défaut) ou `stripe` lorsque les deux secrets Stripe sont configurés |
+| `PAYMENTS_MODE` | `disabled` (défaut), `paytech` ou `stripe` selon le prestataire configuré |\n| `PAYTECH_API_KEY` / `PAYTECH_API_SECRET` | Identifiants PayTech — uniquement dans les secrets du backend |\n| `PAYTECH_ENV` | `test` par défaut ; passer à `prod` uniquement après recette Sandbox |\n| `API_PUBLIC_URL` | Origine HTTPS publique de l'API pour recevoir les IPN PayTech |
 | `STRIPE_SECRET_KEY` | Clé secrète Stripe — uniquement dans les secrets du backend |
 | `STRIPE_WEBHOOK_SECRET` | Secret de signature du webhook Stripe — uniquement dans les secrets du backend |
-| `APP_PUBLIC_URL` | URL publique complète de GawJaay utilisée par Stripe pour le retour client |
+| `APP_PUBLIC_URL` | URL HTTPS publique de GawJaay utilisée pour les retours client PayTech et Stripe |
 
 **Web** (au build) :
 
