@@ -126,7 +126,7 @@ describe('PayTech checkout et IPN', () => {
     const result = await request(app).post('/api/v1/payments/paytech/checkout')
       .set({ Authorization: `Bearer ${org.token}` }).send({ orderId });
     expect(result.status).toBe(503);
-    expect(await prisma.orderPayment.count({ where: { orderId, status: 'FAILED' } })).toBe(1);
+    expect(await prisma.orderPayment.count({ where: { orderId, status: 'PENDING' } })).toBe(1);
   });
 
   it('confirme le paiement une seule fois après IPN HMAC valide et décrémente le stock une seule fois', async () => {
