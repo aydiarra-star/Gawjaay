@@ -135,8 +135,8 @@ jobs:
             -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
             --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
             gawjaay-backup-tools bash ops/ovh/restore.sh
-          restored="$(docker run --rm --network host --env-file "$RUNNER_TEMP/backup-test.env" \
-            gawjaay-backup-tools psql "$RESTORE_DATABASE_URL" -Atqc \
+          restored="$(docker run --rm --network host -e PGPASSWORD=postgres \
+            gawjaay-backup-tools psql -h 127.0.0.1 -U postgres -d gawjaay_restore -Atqc \
             "SELECT string_agg(id || ':' || label, ',' ORDER BY id) FROM backup_probe")"
           test "$restored" = "1:boutique-bakel,2:commande-test,3:stock-42"
           if docker run --rm --network host --user 0:0 \
