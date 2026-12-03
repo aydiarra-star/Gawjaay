@@ -1,0 +1,122 @@
+# GawJaay — préparation OVHcloud
+
+Cette configuration prépare un environnement OVHcloud isolé. Elle ne modifie ni Render, ni Neon, ni GitHub Pages et ne change aucun DNS.
+
+## Architecture cible
+
+- Caddy sert le frontend React compilé et termine HTTPS.
+- Le frontend appelle l'API sur la même origine via `/api/v1` : les cookies et CORS ne dépendent pas d'un domaine GitHub Pages distinct.
+- L'API Node.js écoute uniquement sur le réseau Docker privé.
+- PostgreSQL 16 est privé, sans port publié sur Internet, avec volume persistant.
+- Seuls les ports TCP 80 et 443 sont publiés par Caddy. SSH reste géré séparément par l'administrateur du VPS.
+- Les migrations sont strictes : `DB_PUSH_FALLBACK=false` et `MIGRATIONS_STRICT=true`.
+
+Le domaine définitif n'est pas encore choisi. `APP_DOMAIN` et `FRONTEND_URL` sont des paramètres, pas des achats ni une configuration DNS.
+
+## Pré-requis OVHcloud
+
+1. Créer/choisir un VPS dans l'espace client OVHcloud, région européenne selon le choix du propriétaire.
+2. Installer une distribution Linux LTS prise en charge, Docker Engine et le plugin Docker Compose.
+3. Configurer l'accès SSH par clé, les mises à jour de sécurité et un pare-feu n'autorisant que SSH, HTTP et HTTPS en entrée.
+4. Choisir le domaine et faire pointer son enregistrement A/AAAA vers le VPS uniquement au moment de la bascule autorisée.
+5. Créer séparément un bucket Object Storage privé et un utilisateur S3 dédié avec droits minimaux sur ce bucket.
+
+Aucune de ces opérations facturables ou irréversibles n'est effectuée par ce dépôt.
+
+## Préparer le déploiement
+
+Depuis la racine du dépôt :
+
+```bash
+cp ops/ovh/.env.example ops/ovh/.env
+chmod 600 ops/ovh/.env
+openssl rand -hex 32
+```
+
+Générer trois valeurs différentes : `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`. Remplacer les exemples dans `ops/ovh/.env`. Les secrets JWT existants ne doivent pas être remplacés au moment d'une migration réelle si l'on souhaite préserver les sessions encore valides ; la stratégie de conservation doit être arrêtée avant la bascule.
+
+Renseigner le nom de domaine réellement détenu dans `APP_DOMAIN` et son origine HTTPS exacte dans `FRONTEND_URL`. Ne pas démarrer la stack de production avec le domaine d'exemple.
+
+Valider puis démarrer sur le VPS :
+
+```bash
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d --build
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml ps
+curl --fail --silent --show-error https://app.example.sn/api/v1/health
+```
+
+La réponse de santé doit indiquer `database.connected=true` et `database.schema="ok"`. Le nom de domaine ci-dessus est un exemple : le remplacer par le domaine choisi.
+
+## Sauvegarde indépendante Neon ou PostgreSQL OVH → Object Storage OVH
+
+La sauvegarde utilise `pg_dump` au format custom, chiffre le flux avec age **avant transfert**, l'envoie vers un bucket S3 OVH et relit le fichier distant pour vérifier son SHA-256. Le manifeste ne contient ni URL de connexion ni secret.
+
+L'endpoint Object Storage Paris documenté par OVHcloud est `https://s3.eu-west-par.io.cloud.ovh.net` (région `eu-west-par`). Voir [la documentation officielle des endpoints et régions](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-location).
+
+Créer une clé age :
+
+```bash
+age-keygen -o /root/gawjaay-backup-identity.txt
+age-keygen -y /root/gawjaay-backup-identity.txt
+chmod 600 /root/gawjaay-backup-identity.txt
+```
+
+Conserver l'identité privée hors du VPS (gestionnaire de secrets ou support hors ligne chiffré). Seule la clé publique `age1...` est renseignée dans `BACKUP_AGE_RECIPIENT`.
+
+Copier `ops/ovh/backup.env.example` vers `ops/ovh/backup.env`, le protéger avec `chmod 600`, puis renseigner :
+- `BACKUP_DATABASE_URL` : pour la première sauvegarde indépendante, URL Neon directe **sans** suffixe `-pooler`; après migration, URL du PostgreSQL OVH.
+- `OVH_S3_BUCKET` : nom de bucket réellement créé, privé.
+- `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` : identifiants S3 dédiés, droits minimaux.
+- `BACKUP_AGE_RECIPIENT` : clé publique age.
+
+Exécuter manuellement avant de planifier :
+
+```bash
+set -a
+. ops/ovh/backup.env
+set +a
+ops/ovh/backup.sh
+```
+
+Le script doit terminer avec `BACKUP_STATUS=verified`. Programmer ensuite une exécution quotidienne (cron ou systemd timer), avec journalisation sans variables d'environnement.
+
+### Rétention
+
+Le fichier `lifecycle.json` propose une expiration des objets courants après 35 jours et des versions non courantes après 90 jours. L'appliquer seulement après avoir créé le bucket et vérifié la politique de conservation voulue :
+
+```bash
+aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
+  s3api put-bucket-lifecycle-configuration \
+  --bucket "$OVH_S3_BUCKET" \
+  --lifecycle-configuration file://ops/ovh/lifecycle.json
+```
+
+OVHcloud documente la gestion des versions S3 ; son activation ne peut pas être annulée, seulement suspendue. Décider de l'activer avant toute mise en service et vérifier les coûts de stockage des anciennes versions. Voir [versioning OVHcloud](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-versioning) et [compatibilité S3](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-s3-compliancy).
+
+## Test de restauration
+
+Le script refuse toute restauration sans confirmation explicite et si le schéma public cible contient déjà des objets. Il n'exécute jamais `DROP` ni `pg_restore --clean`.
+
+```bash
+export RESTORE_DATABASE_URL='postgresql://.../base_de_test_vide'
+export RESTORE_AGE_IDENTITY_FILE='/chemin/hors-vps/gawjaay-backup-identity.txt'
+export RESTORE_S3_KEY='daily/gawjaay-YYYYMMDDTHHMMSSZ.dump.age'
+export RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE
+ops/ovh/restore.sh
+```
+
+Toujours restaurer dans une base vide de test, vérifier les migrations, les nombres de lignes et les parcours applicatifs avant d'autoriser une reprise. Ne jamais tester une restauration sur la base de production.
+
+## Ce qui reste volontairement à faire après préparation
+
+- Créer le VPS, le bucket et les identifiants dans le compte OVHcloud.
+- Exécuter un premier transfert réel depuis Neon vers le bucket OVH et conserver la preuve SHA-256.
+- Effectuer un test de restauration complet sur une base isolée.
+- Définir le domaine et vérifier DNS/TLS.
+- Répéter la recette applicative sur le VPS, puis préparer une bascule avec retour arrière.
+- Ne pas arrêter Render ou Neon avant validation et autorisation explicite.
+
+## Dépendances d'exploitation
+
+Installer sur le VPS : Docker Engine + Compose, `postgresql-client` (pg_dump/pg_restore/psql), `age`, `awscli`, `jq`. Utiliser un utilisateur système dédié au déploiement et des fichiers de secrets en permissions 600.
