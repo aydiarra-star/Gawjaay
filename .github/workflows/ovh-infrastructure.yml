@@ -72,7 +72,7 @@ jobs:
       - name: Install PostgreSQL client, age, AWS CLI and jq
         run: |
           sudo apt-get update
-          sudo apt-get install -y age awscli postgresql-client jq
+          sudo apt-get install -y age awscli postgresql-client-16 jq
       - name: Create source and empty restore databases
         env:
           PGPASSWORD: postgres
