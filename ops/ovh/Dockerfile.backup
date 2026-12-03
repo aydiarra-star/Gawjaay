@@ -1,5 +1,6 @@
 FROM postgres:16-bookworm
 
+USER root
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends age awscli jq \
@@ -7,3 +8,5 @@ RUN apt-get update \
 
 COPY ops/ovh/backup.sh /usr/local/bin/gawjaay-backup.sh
 COPY ops/ovh/restore.sh /usr/local/bin/gawjaay-restore.sh
+
+USER postgres
