@@ -193,7 +193,7 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
   if (!Number.isSafeInteger(order.total) || order.total <= 0) throw AppError.badRequest('Montant de commande invalide.');
 
   const reference = `GAWJAAJ_${order.id}_${crypto.randomUUID().replaceAll('-', '')}`;
-  const payment = await prisma.orderPayment.create({
+  await prisma.orderPayment.create({
     data: { orderId: order.id, amount: order.total, method: 'PAYTECH', status: 'PENDING', reference },
   });
   const checkout = await createPayTechCheckout({
