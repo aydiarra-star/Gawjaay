@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertProductionSecrets } from './secret-policy.js';
 
 /**
  * Configuration d'environnement validée au démarrage (fail-fast).
@@ -35,14 +36,9 @@ function load(): Env {
   const env = parsed.data;
 
   if (env.NODE_ENV === 'production') {
-    // Refuse les secrets de développement en production.
-    const weak = ['dev-access-secret-change-me-at-least-32-chars', 'dev-refresh-secret-change-me-at-least-32-chars'];
-    if (weak.includes(env.JWT_ACCESS_SECRET) || weak.includes(env.JWT_REFRESH_SECRET)) {
-      throw new Error('Les secrets JWT de développement sont interdits en production.');
-    }
-    if (env.JWT_ACCESS_SECRET.length < 32 || env.JWT_REFRESH_SECRET.length < 32) {
-      throw new Error('Les secrets JWT doivent faire au moins 32 caractères en production.');
-    }
+    // Refuse les secrets par défaut, les placeholders du fichier .env.example,
+    // les secrets trop courts et la réutilisation d'une même clé pour les deux usages.
+    assertProductionSecrets(env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET);
     if (env.PAYMENTS_MODE === 'stripe' && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
       throw new Error('PAYMENTS_MODE=stripe exige STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET.');
     }
