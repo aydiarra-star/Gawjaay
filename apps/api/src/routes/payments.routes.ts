@@ -8,9 +8,11 @@ import { env } from '../config/env.js';
 import { authenticate } from '../middleware/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { transitionOrder } from '../services/orders.service.js';
+import { createPayTechCheckout, verifyPayTechNotification, type PayTechNotification } from '../services/paytech.service.js';
 
 const router = Router();
 const stripeReady = () => env.PAYMENTS_MODE === 'stripe' && Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+const payTechReady = () => env.PAYTECH_MODE !== 'disabled' && Boolean(env.PAYTECH_API_KEY && env.PAYTECH_API_SECRET && env.API_PUBLIC_URL && env.APP_PUBLIC_URL);
 
 async function stripeRequest<T>(path: string, params?: URLSearchParams, method: 'GET' | 'POST' = 'POST'): Promise<T> {
   if (!env.STRIPE_SECRET_KEY) throw AppError.unavailable('Stripe n’est pas configuré sur GawJaay.');
@@ -28,20 +30,33 @@ async function stripeRequest<T>(path: string, params?: URLSearchParams, method: 
 }
 
 router.get('/capabilities', asyncHandler(async (_req, res) => {
-  const online = stripeReady();
+  const stripeOnline = stripeReady();
+  const payTechOnline = payTechReady();
   const methods = PAYMENT_METHODS.map((method: PaymentMethod) => ({
     method,
     label: PAYMENT_METHOD_LABELS[method],
-    available: isManualSettlementMethod(method) || (method === 'CARD' && online),
-    mode: method === 'CARD' && online ? ('online' as const) : isManualSettlementMethod(method) ? ('manual' as const) : ('online' as const),
-    provider: method === 'CARD' && online ? 'stripe' : null,
+    available: isManualSettlementMethod(method) || (method === 'CARD' && stripeOnline),
+    mode: method === 'CARD' && stripeOnline ? ('online' as const) : isManualSettlementMethod(method) ? ('manual' as const) : ('online' as const),
+    provider: method === 'CARD' && stripeOnline ? 'stripe' : null,
   }));
+  methods.push({
+    method: 'PAYTECH' as PaymentMethod,
+    label: 'PayTech · Wave, Orange Money, Free Money, Wizall et carte',
+    available: payTechOnline,
+    mode: 'online' as const,
+    provider: 'paytech',
+  } as typeof methods[number]);
+  const online = stripeOnline || payTechOnline;
   res.json({
     onlinePaymentEnabled: online,
-    mode: online ? 'stripe' : 'disabled',
-    notice: online
-      ? 'Carte bancaire en ligne disponible via Stripe. La commande reste pilotée par GawJaay et le stock est confirmé après paiement validé par Stripe.'
-      : 'Les règlements espèces, Wave, Orange Money, Free Money, Wizall et crédit restent disponibles. Le paiement carte sera activé dès que Stripe est configuré.',
+    stripeEnabled: stripeOnline,
+    payTechEnabled: payTechOnline,
+    mode: stripeOnline && payTechOnline ? 'multiple' : stripeOnline ? 'stripe' : payTechOnline ? 'paytech' : 'disabled',
+    notice: [
+      stripeOnline ? 'Carte bancaire en ligne disponible via Stripe.' : '',
+      payTechOnline ? 'Paiement sécurisé hébergé par PayTech : Wave, Orange Money, Free Money, Wizall et carte.' : '',
+      !online ? 'Les règlements espèces, Wave, Orange Money, Free Money, Wizall et crédit restent enregistrés manuellement.' : '',
+    ].filter(Boolean).join(' '),
     methods,
   });
 }));
@@ -162,6 +177,101 @@ export async function stripeWebhookHandler(req: import('express').Request, res: 
   }
 
   res.json({ received: true });
+}
+
+router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => {
+  if (!payTechReady()) throw AppError.unavailable('Le paiement PayTech n’est pas encore activé.');
+  if (!req.user) throw AppError.unauthorized();
+  const { orderId } = z.object({ orderId: z.string().min(1) }).parse(req.body);
+
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, customerUserId: req.user.id },
+    include: { items: true },
+  });
+  if (!order) throw AppError.notFound('Commande introuvable');
+  if (order.status !== 'PENDING') throw AppError.conflict('Cette commande n’attend plus un paiement.');
+  if (!Number.isSafeInteger(order.total) || order.total <= 0) throw AppError.badRequest('Montant de commande invalide.');
+
+  const reference = `GAWJAAJ_${order.id}_${crypto.randomUUID().replaceAll('-', '')}`;
+  const payment = await prisma.orderPayment.create({
+    data: { orderId: order.id, amount: order.total, method: 'PAYTECH', status: 'PENDING', reference },
+  });
+  try {
+    const checkout = await createPayTechCheckout({
+      orderId: order.id,
+      amount: order.total,
+      itemName: order.items.map((item) => item.name).join(', ').slice(0, 120) || 'Commande GawJaay',
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      reference,
+    });
+    res.status(201).json({ checkoutUrl: checkout.redirectUrl, reference: checkout.reference });
+  } catch (error) {
+    await prisma.orderPayment.updateMany({
+      where: { id: payment.id, status: 'PENDING' },
+      data: { status: 'FAILED' },
+    });
+    throw error;
+  }
+}));
+
+export async function payTechIpnHandler(req: import('express').Request, res: import('express').Response) {
+  const notification = (req.body ?? {}) as PayTechNotification;
+  if (!verifyPayTechNotification(notification)) {
+    res.status(403).send('Forbidden');
+    return;
+  }
+
+  const eventType = typeof notification.type_event === 'string' ? notification.type_event : '';
+  const reference = typeof notification.ref_command === 'string' ? notification.ref_command : '';
+  const amountValue = notification.final_item_price ?? notification.item_price;
+  const amount = typeof amountValue === 'number' || typeof amountValue === 'string' ? Number(amountValue) : NaN;
+  const currency = typeof notification.currency === 'string' ? notification.currency.toUpperCase() : '';
+  if (!reference || !Number.isSafeInteger(amount) || currency !== 'XOF' || notification.env !== env.PAYTECH_MODE) {
+    res.status(400).send('Invalid payment notification');
+    return;
+  }
+
+  const payment = await prisma.orderPayment.findFirst({
+    where: { reference, method: 'PAYTECH' },
+    include: { order: true },
+  });
+  if (!payment) {
+    res.status(404).send('Unknown payment reference');
+    return;
+  }
+  if (amount !== payment.amount) {
+    res.status(409).send('Payment amount mismatch');
+    return;
+  }
+
+  if (eventType === 'sale_complete') {
+    await prisma.$transaction(async (tx) => {
+      const current = await tx.orderPayment.findUnique({ where: { id: payment.id } });
+      if (!current || current.status === 'SUCCESSFUL' || current.status === 'REFUNDED') return;
+      const claimed = await tx.orderPayment.updateMany({
+        where: { id: payment.id, status: 'PENDING' },
+        data: { status: 'SUCCESSFUL' },
+      });
+      if (claimed.count !== 1) return;
+      const order = await tx.order.findUnique({ where: { id: payment.orderId } });
+      if (order?.status === 'PENDING') {
+        await transitionOrder(tx, order.organizationId, order.id, 'CONFIRMED', null, 'Paiement PayTech confirmé');
+      }
+    });
+  } else if (eventType === 'sale_canceled') {
+    await prisma.orderPayment.updateMany({
+      where: { id: payment.id, status: 'PENDING' },
+      data: { status: 'FAILED' },
+    });
+  } else if (eventType === 'refund_complete') {
+    await prisma.orderPayment.updateMany({
+      where: { id: payment.id, status: 'SUCCESSFUL' },
+      data: { status: 'REFUNDED' },
+    });
+  }
+
+  res.status(200).send('OK');
 }
 
 router.post('/charge', asyncHandler(async () => {
