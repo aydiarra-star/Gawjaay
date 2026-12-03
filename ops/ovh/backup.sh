@@ -46,6 +46,7 @@ if [[ "$server_major" != "$client_major" ]]; then
   exit 1
 fi
 table_count="$(psql "$BACKUP_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
+table_names_json="$(psql "$BACKUP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name" | jq -R -s 'split("\\n") | map(select(length > 0))')"
 if [[ "$table_count" -lt 1 ]]; then
   echo "Sauvegarde refusée: aucune table applicative dans le schéma public." >&2
   exit 1
@@ -97,8 +98,8 @@ if ! cmp -s "$manifest" "$remote_manifest"; then
   exit 1
 fi
 jq -e --arg file "$filename" --arg sha "$sha" --arg major "$server_major" \
-  --argjson bytes "$bytes" --argjson tables "$table_count" \
-  '.format == "gawjaay-encrypted-pg-dump-v1" and .encryption == "age" and .file == $file and .sha256 == $sha and .bytes == $bytes and .postgresMajor == $major and .publicTables == $tables' \
+  --argjson bytes "$bytes" --argjson tables "$table_count" --argjson tableNames "$table_names_json" \
+  '.format == "gawjaay-encrypted-pg-dump-v1" and .encryption == "age" and .file == $file and .sha256 == $sha and .bytes == $bytes and .postgresMajor == $major and .publicTables == $tables and .publicTableNames == $tableNames' \
   "$remote_manifest" >/dev/null
 
 echo "BACKUP_STATUS=verified"
