@@ -38,16 +38,39 @@ Générer trois valeurs différentes : `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`,
 
 Renseigner le nom de domaine réellement détenu dans `APP_DOMAIN` et son origine HTTPS exacte dans `FRONTEND_URL`. Ne pas démarrer la stack de production avec le domaine d'exemple.
 
-Valider puis démarrer sur le VPS :
+Valider la configuration sur le VPS :
 
 ```bash
 docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
-docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d --build
-docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml ps
-curl --fail --silent --show-error https://app.example.sn/api/v1/health
 ```
 
-La réponse de santé doit indiquer `database.connected=true` et `database.schema="ok"`. Le nom de domaine ci-dessus est un exemple : le remplacer par le domaine choisi.
+**Installation neuve, sans données à importer :** démarrer la stack avec `up -d --build`; l'API applique alors les migrations versionnées.
+
+**Migration des données Neon vers OVH :** ne pas démarrer l'API avant la restauration. Démarrer uniquement PostgreSQL, puis restaurer la sauvegarde dans cette base vide à l'aide de la procédure ci-dessous. Le profil `backup` démarre uniquement le service DB comme dépendance ; il ne lance pas l'API. Une fois la restauration et le préflight vérifiés, démarrer l'API et le frontend :
+
+```bash
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d db
+# Exécuter ensuite la procédure « Test de restauration » sur la base gawjaay.
+# Puis contrôler l'historique et les checksums avec le préflight.
+docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+  --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh
+docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d api web
+```
+
+La réponse de santé doit indiquer `database.connected=true` et `database.schema="ok"`. Le nom de domaine ci-dessus est un exemple : le remplacer par le domaine choisi. Cette séquence évite que l'API ne crée les tables avant la restauration, ce qui ferait refuser à juste titre la cible non vide.
+
+## Audit de la base source avant transfert
+
+Avant tout export, exécuter le préflight en lecture seule. Il vérifie la version PostgreSQL, l'absence de migration en échec, la correspondance exacte entre l'historique Prisma et les fichiers du dépôt, les SHA-256 de chaque migration, les clés primaires et les clés étrangères validées. Il exécute aussi un contrôle de lecture du schéma avec `pg_dump`. Aucune donnée métier ou personnelle n'est affichée et aucune écriture n'est effectuée sur la base source.
+
+Après avoir renseigné `BACKUP_DATABASE_URL` avec l'URL directe (non poolée) de la base source :
+
+```bash
+docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+  --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh
+```
+
+Le résultat attendu est `PREFLIGHT_STATUS=verified`. Le préflight refuse notamment une migration modifiée, manquante, en échec ou dont le checksum diffère de celui conservé dans la base. La CI reproduit le contrôle sur PostgreSQL 16 et vérifie aussi qu'une migration volontairement altérée est rejetée.
 
 ## Sauvegarde indépendante Neon ou PostgreSQL OVH → Object Storage OVH
 
@@ -115,7 +138,7 @@ Le service systemd s'exécute en root uniquement pour appeler le socket Docker ;
 Le script refuse toute restauration sans confirmation explicite et si le schéma public cible contient déjà des objets. Il n'exécute jamais `DROP` ni `pg_restore --clean`.
 
 ```bash
-docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
   --user 0:0 \
   -v /chemin/vers/gawjaay-backup-identity.txt:/run/secrets/age-identity:ro \
   -e RESTORE_DATABASE_URL='postgresql://USER:PASSWORD@db:5432/base_de_test_vide' \
