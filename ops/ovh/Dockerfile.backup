@@ -10,3 +10,4 @@ COPY ops/ovh/backup.sh /usr/local/bin/gawjaay-backup.sh
 COPY ops/ovh/restore.sh /usr/local/bin/gawjaay-restore.sh
 
 USER postgres
+COPY ops/ovh/lifecycle.json /usr/local/share/gawjaay/lifecycle.json
