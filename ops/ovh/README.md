@@ -88,10 +88,9 @@ Le job Docker doit terminer avec `BACKUP_STATUS=verified`. Le service et le time
 Le fichier `lifecycle.json` propose une expiration des objets courants après 35 jours et des versions non courantes après 90 jours. L'appliquer seulement après avoir créé le bucket et vérifié la politique de conservation voulue :
 
 ```bash
-aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" \
-  s3api put-bucket-lifecycle-configuration \
-  --bucket "$OVH_S3_BUCKET" \
-  --lifecycle-configuration file://ops/ovh/lifecycle.json
+docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+  --entrypoint /usr/bin/bash backup -lc \
+  'aws --endpoint-url "$OVH_S3_ENDPOINT" --region "$OVH_S3_REGION" s3api put-bucket-lifecycle-configuration --bucket "$OVH_S3_BUCKET" --lifecycle-configuration file:///usr/local/share/gawjaay/lifecycle.json'
 ```
 
 OVHcloud documente la gestion des versions S3 ; son activation ne peut pas être annulée, seulement suspendue. Décider de l'activer avant toute mise en service et vérifier les coûts de stockage des anciennes versions. Voir [versioning OVHcloud](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-versioning) et [compatibilité S3](https://docs.ovhcloud.com/fr/guides/storage-and-backup/object-storage/s3-s3-compliancy).
