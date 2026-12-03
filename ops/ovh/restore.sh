@@ -26,8 +26,8 @@ if [[ "$RESTORE_CONFIRM" != "RESTORE_TO_EMPTY_DATABASE" ]]; then
   echo "Restauration refusée: définir RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE après vérification de la cible." >&2
   exit 2
 fi
-if [[ "$RESTORE_S3_KEY" != daily/gawjaay-*.dump.age || "$RESTORE_S3_KEY" == *".."* ]]; then
-  echo "RESTORE_S3_KEY invalide (préfixe daily/ et archive .dump.age requis)." >&2
+if [[ ! "$RESTORE_S3_KEY" =~ ^daily/gawjaay-[0-9]{8}T[0-9]{6}Z\.dump\.age$ ]]; then
+  echo "RESTORE_S3_KEY invalide (format daily/gawjaay-YYYYMMDDTHHMMSSZ.dump.age requis)." >&2
   exit 2
 fi
 [[ -r "$RESTORE_AGE_IDENTITY_FILE" ]] || { echo "Identité age privée illisible." >&2; exit 2; }
@@ -54,6 +54,11 @@ expected_file="${RESTORE_S3_KEY##*/}"
 [[ "$manifest_file" == "$expected_file" ]] || { echo "Le manifeste ne correspond pas à l'archive demandée." >&2; exit 1; }
 expected_sha="$(jq -er '.sha256 | strings' "$manifest")"
 [[ "$expected_sha" =~ ^[[:xdigit:]]{64}$ ]] || { echo "SHA-256 invalide dans le manifeste." >&2; exit 1; }
+expected_bytes="$(jq -er '.bytes | numbers' "$manifest")"
+expected_tables="$(jq -er '.publicTables | numbers' "$manifest")"
+[[ "$expected_bytes" -gt 0 && "$expected_tables" -gt 0 ]] || { echo "Taille ou nombre de tables invalide dans le manifeste." >&2; exit 1; }
+actual_bytes="$(wc -c < "$encrypted" | tr -d ' ')"
+[[ "$actual_bytes" == "$expected_bytes" ]] || { echo "Taille de l'archive différente du manifeste." >&2; exit 1; }
 actual_sha="$(sha256sum "$encrypted" | awk '{print $1}')"
 [[ "$actual_sha" == "$expected_sha" ]] || { echo "SHA-256 invalide: restauration annulée." >&2; exit 1; }
 
@@ -80,8 +85,8 @@ pg_restore --exit-on-error --single-transaction --no-owner --no-acl --dbname="$R
 
 restored_tables="$(psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
-if [[ "$restored_tables" -lt 1 ]]; then
-  echo "ÉCHEC: aucune table restaurée." >&2
+if [[ "$restored_tables" != "$expected_tables" ]]; then
+  echo "ÉCHEC: nombre de tables restaurées ($restored_tables) différent du manifeste ($expected_tables)." >&2
   exit 1
 fi
 
