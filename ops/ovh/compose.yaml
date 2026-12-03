@@ -32,6 +32,7 @@ services:
       PORT: "4000"
       DATABASE_PROVIDER: postgresql
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
       DB_PUSH_FALLBACK: "false"
       MIGRATIONS_STRICT: "true"
       DB_CONNECT_ATTEMPTS: "30"
