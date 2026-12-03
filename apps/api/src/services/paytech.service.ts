@@ -54,8 +54,29 @@ export async function createPayTechCheckout(input: PayTechCheckoutInput): Promis
   }
 
   const reference = input.reference;
-  const apiBase = env.PAYTECH_API_URL.replace(/\/$/, '');
-  const response = await fetch(`${apiBase}/payment/request-payment`, {
+  let apiBase: URL;
+  let apiPublicUrl: URL;
+  let appPublicUrl: URL;
+  try {
+    apiBase = new URL(env.PAYTECH_API_URL);
+    apiPublicUrl = new URL(env.API_PUBLIC_URL);
+    appPublicUrl = new URL(env.APP_PUBLIC_URL);
+  } catch {
+    throw AppError.unavailable('Les URL publiques ou l’URL API PayTech sont invalides.');
+  }
+  // Les secrets marchand ne doivent jamais être transmis à un hôte tiers.
+  if (apiBase.protocol !== 'https:' || apiBase.hostname !== 'paytech.sn' || apiBase.pathname.replace(/\/$/, '') !== '/api'
+    || apiBase.username || apiBase.password) {
+    throw AppError.unavailable('L’URL API doit pointer vers https://paytech.sn/api.');
+  }
+  // PayTech exige une IPN HTTPS ; les redirections ne doivent pas conduire vers HTTP.
+  for (const publicUrl of [apiPublicUrl, appPublicUrl]) {
+    if (publicUrl.protocol !== 'https:' || publicUrl.username || publicUrl.password) {
+      throw AppError.unavailable('Les URL publiques PayTech doivent utiliser HTTPS.');
+    }
+  }
+
+  const response = await fetch(`${apiBase.toString().replace(/\/$/, '')}/payment/request-payment`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -71,9 +92,9 @@ export async function createPayTechCheckout(input: PayTechCheckoutInput): Promis
       command_name: `Commande GawJaay ${input.orderId}`,
       env: env.PAYTECH_MODE,
       target_payment: 'Orange Money, Wave, Free Money, Wizall, Carte Bancaire',
-      ipn_url: `${env.API_PUBLIC_URL.replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
-      success_url: `${env.APP_PUBLIC_URL.replace(/\/$/, '')}/orders/${encodeURIComponent(input.orderId)}?payment=success`,
-      cancel_url: `${env.APP_PUBLIC_URL.replace(/\/$/, '')}/checkout?payment=cancelled`,
+      ipn_url: `${apiPublicUrl.toString().replace(/\/$/, '')}/api/v1/payments/paytech/ipn`,
+      success_url: `${appPublicUrl.toString().replace(/\/$/, '')}/orders/${encodeURIComponent(input.orderId)}?payment=success`,
+      cancel_url: `${appPublicUrl.toString().replace(/\/$/, '')}/checkout?payment=cancelled`,
       custom_field: JSON.stringify({ orderId: input.orderId, source: 'gawjaay' }),
     }),
     signal: AbortSignal.timeout(15_000),
