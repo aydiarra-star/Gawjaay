@@ -13,5 +13,5 @@ UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/tmp /var/run/docker.sock
+ProtectHome=read-only
+ReadWritePaths=/tmp /run/docker.sock
