@@ -38,6 +38,12 @@ export function verifyPayTechIpn(payload: PayTechIpn, apiKey: string, apiSecret:
     safeEqualHex(secretHash, payload.api_secret_sha256);
 }
 
+
+/** A refund notification may only refund a payment already confirmed as successful. */
+export function canMarkPayTechPaymentRefunded(currentStatus: string): boolean {
+  return currentStatus === 'SUCCESSFUL';
+}
+
 export function decodePayTechCustomField(value?: string): Record<string, unknown> | null {
   if (!value) return null;
   try {
