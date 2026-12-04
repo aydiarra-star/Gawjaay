@@ -169,7 +169,7 @@ router.post('/paytech/checkout', authenticate, asyncHandler(async (req, res) => 
 }));
 
 router.post('/paytech/ipn', asyncHandler(async (req, res) => {
-  const { verifyPayTechIpn } = await import('../services/paytech.service.js');
+  const { canMarkPayTechPaymentRefunded, verifyPayTechIpn } = await import('../services/paytech.service.js');
   const payload = req.body as import('../services/paytech.service.js').PayTechIpn;
   if (!verifyPayTechIpn(payload, env.PAYTECH_API_KEY ?? '', env.PAYTECH_API_SECRET ?? '')) {
     res.status(403).send('Forbidden');
@@ -221,10 +221,12 @@ router.post('/paytech/ipn', asyncHandler(async (req, res) => {
   } else if (payload.type_event === 'refund_complete') {
     // Une notification de remboursement ne doit jamais faire passer un paiement
     // en attente, annulé ou échoué à l'état remboursé.
-    await prisma.orderPayment.updateMany({
-      where: { id: payment.id, status: 'SUCCESSFUL' },
-      data: { status: 'REFUNDED' },
-    });
+    if (canMarkPayTechPaymentRefunded(payment.status)) {
+      await prisma.orderPayment.updateMany({
+        where: { id: payment.id, status: 'SUCCESSFUL' },
+        data: { status: 'REFUNDED' },
+      });
+    }
   }
   res.status(200).send('OK');
 }));
