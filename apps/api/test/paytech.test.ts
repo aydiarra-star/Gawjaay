@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
-import { decodePayTechCustomField, verifyPayTechIpn } from '../src/services/paytech.service.js';
+import { canMarkPayTechPaymentRefunded, decodePayTechCustomField, verifyPayTechIpn } from '../src/services/paytech.service.js';
 
 const key = 'paytech-test-api-key';
 const secret = 'paytech-test-api-secret';
@@ -36,5 +36,14 @@ describe('PayTech IPN security', () => {
       .toEqual({ orderId: 'o1' });
     expect(decodePayTechCustomField('not-base64-json')).toBeNull();
     expect(decodePayTechCustomField(undefined)).toBeNull();
+  });
+});
+
+describe('PayTech refund state guard', () => {
+  it('only allows a confirmed successful payment to become refunded', () => {
+    expect(canMarkPayTechPaymentRefunded('SUCCESSFUL')).toBe(true);
+    for (const status of ['PENDING', 'CANCELLED', 'FAILED', 'REFUNDED', 'PROCESSING', '']) {
+      expect(canMarkPayTechPaymentRefunded(status)).toBe(false);
+    }
   });
 });
