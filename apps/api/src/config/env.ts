@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertProductionSecrets } from './secret-policy.js';
 
 /**
  * Configuration d'environnement validée au démarrage (fail-fast).
@@ -15,10 +16,14 @@ const schema = z.object({
   JWT_ACCESS_EXPIRES: z.string().default('15m'),
   JWT_REFRESH_EXPIRES: z.string().default('7d'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
-  PAYMENTS_MODE: z.enum(['disabled', 'stripe']).default('disabled'),
+  PAYMENTS_MODE: z.enum(['disabled', 'stripe', 'paytech']).default('disabled'),
+  PAYTECH_API_KEY: z.string().optional(),
+  PAYTECH_API_SECRET: z.string().optional(),
+  PAYTECH_ENV: z.enum(['test', 'prod']).default('test'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
-  APP_PUBLIC_URL: z.string().url().optional(),
+  APP_PUBLIC_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
+  API_PUBLIC_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   // Envoi transactionnel des liens de récupération via l'API HTTPS Resend.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
@@ -35,13 +40,11 @@ function load(): Env {
   const env = parsed.data;
 
   if (env.NODE_ENV === 'production') {
-    // Refuse les secrets de développement en production.
-    const weak = ['dev-access-secret-change-me-at-least-32-chars', 'dev-refresh-secret-change-me-at-least-32-chars'];
-    if (weak.includes(env.JWT_ACCESS_SECRET) || weak.includes(env.JWT_REFRESH_SECRET)) {
-      throw new Error('Les secrets JWT de développement sont interdits en production.');
-    }
-    if (env.JWT_ACCESS_SECRET.length < 32 || env.JWT_REFRESH_SECRET.length < 32) {
-      throw new Error('Les secrets JWT doivent faire au moins 32 caractères en production.');
+    // Refuse les secrets par défaut, les placeholders du fichier .env.example,
+    // les secrets trop courts et la réutilisation d'une même clé pour les deux usages.
+    assertProductionSecrets(env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET);
+    if (env.PAYMENTS_MODE === 'paytech' && (!env.PAYTECH_API_KEY || !env.PAYTECH_API_SECRET || !env.API_PUBLIC_URL?.startsWith('https://') || !env.APP_PUBLIC_URL?.startsWith('https://'))) {
+      throw new Error('PAYMENTS_MODE=paytech exige PAYTECH_API_KEY, PAYTECH_API_SECRET et API_PUBLIC_URL et APP_PUBLIC_URL HTTPS.');
     }
     if (env.PAYMENTS_MODE === 'stripe' && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
       throw new Error('PAYMENTS_MODE=stripe exige STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET.');

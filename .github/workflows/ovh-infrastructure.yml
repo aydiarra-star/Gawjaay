@@ -1,0 +1,240 @@
+name: OVH infrastructure validation
+
+on:
+  pull_request:
+    paths:
+      - "ops/ovh/**"
+      - "Dockerfile"
+      - "package.json"
+      - "package-lock.json"
+      - "apps/api/**"
+      - "apps/web/**"
+      - "packages/shared/**"
+      - ".github/workflows/ovh-infrastructure.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-smoke:
+    name: Build and smoke-test OVH stack on PostgreSQL 16
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disposable CI environment
+        run: |
+          cp ops/ovh/.env.example ops/ovh/.env
+          cp ops/ovh/backup.env.example ops/ovh/backup.env
+          sed -i 's|APP_DOMAIN=app.gawjaay.sn|APP_DOMAIN=localhost|' ops/ovh/.env
+          sed -i 's|FRONTEND_URL=https://app.gawjaay.sn|FRONTEND_URL=https://localhost|' ops/ovh/.env
+          sed -i 's|POSTGRES_PASSWORD=REPLACE_WITH_openssl_rand_hex_32|POSTGRES_PASSWORD=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|' ops/ovh/.env
+          sed -i 's|JWT_ACCESS_SECRET=REPLACE_WITH_openssl_rand_hex_32|JWT_ACCESS_SECRET=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789|' ops/ovh/.env
+          sed -i 's|JWT_REFRESH_SECRET=REPLACE_WITH_openssl_rand_hex_32|JWT_REFRESH_SECRET=9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba|' ops/ovh/.env
+          sed -i 's|HTTP_PORT=80|HTTP_PORT=18080|' ops/ovh/.env
+          sed -i 's|HTTPS_PORT=443|HTTPS_PORT=18443|' ops/ovh/.env
+      - name: Validate systemd backup timer and service
+        run: systemd-analyze verify ops/ovh/gawjaay-backup.service ops/ovh/gawjaay-backup.timer
+      - name: Validate Compose model
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml config --quiet
+      - name: Build API and frontend gateway images
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml build
+      - name: Start stack and wait for health checks
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml up -d --wait --wait-timeout 240
+      - name: Verify same-origin HTTPS frontend and migrated PostgreSQL API
+        run: |
+          curl --retry 10 --retry-connrefused --retry-delay 2 --fail --insecure --silent --show-error \
+            --resolve localhost:18443:127.0.0.1 https://localhost:18443/api/v1/health > /tmp/health.json
+          jq -e '.database.connected == true and .database.schema == "ok"' /tmp/health.json
+          curl --fail --insecure --silent --show-error --resolve localhost:18443:127.0.0.1 \
+            https://localhost:18443/config.js | grep -F "apiUrl: '/api/v1'"
+          curl --fail --insecure --silent --show-error --resolve localhost:18443:127.0.0.1 \
+            https://localhost:18443/ | grep -F 'GawJaay'
+      - name: Audit PostgreSQL migration history before data export
+        run: |
+          output="$(docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+            --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh)"
+          printf '%s\n' "$output"
+          grep -Fxq 'PREFLIGHT_STATUS=verified' <<< "$output"
+          grep -Fxq 'POSTGRES_MAJOR=16' <<< "$output"
+          grep -Fxq 'APPLIED_MIGRATIONS=7' <<< "$output"
+          grep -Fxq 'FOREIGN_KEYS_UNVALIDATED=0' <<< "$output"
+      - name: Reject migration checksum drift before export
+        run: |
+          cp -a apps/api/prisma/migrations "$RUNNER_TEMP/migrations-corrupt"
+          printf '\n-- intentional CI checksum-drift probe\n' >> "$RUNNER_TEMP/migrations-corrupt/20261003_phase_a_core/migration.sql"
+          if docker compose --profile backup --env-file ops/ovh/.env -f ops/ovh/compose.yaml run --rm \
+            -e PREFLIGHT_MIGRATIONS_DIR=/tmp/migrations-corrupt \
+            -v "$RUNNER_TEMP/migrations-corrupt:/tmp/migrations-corrupt:ro" \
+            --entrypoint /usr/bin/bash backup /usr/local/bin/gawjaay-preflight.sh; then
+            echo "ERREUR: le préflight aurait dû refuser une migration modifiée." >&2
+            exit 1
+          fi
+      - name: Print service state on failure
+        if: failure()
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml ps && docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml logs --no-color --tail=150
+      - name: Stop disposable stack
+        if: always()
+        run: docker compose --env-file ops/ovh/.env -f ops/ovh/compose.yaml down --volumes --remove-orphans
+
+  encrypted-backup-restore:
+    name: Verify encrypted PostgreSQL backup and isolated restore
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build PostgreSQL 16 backup tool image
+        run: docker build -f ops/ovh/Dockerfile.backup -t gawjaay-backup-tools .
+      - name: Validate backup scripts and lifecycle JSON
+        run: |
+          bash -n ops/ovh/backup.sh ops/ovh/restore.sh ops/ovh/preflight.sh
+          docker run --rm --entrypoint /usr/bin/jq gawjaay-backup-tools empty /usr/local/share/gawjaay/lifecycle.json
+      - name: Create source and empty restore databases
+        run: |
+          until docker run --rm --network host --user 0:0 gawjaay-backup-tools pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
+          for database in gawjaay_source gawjaay_restore gawjaay_nonempty gawjaay_empty; do
+            docker run --rm --network host --user 0:0 -e PGPASSWORD=postgres gawjaay-backup-tools createdb -h 127.0.0.1 -U postgres "$database"
+          done
+          docker run --rm --network host -e PGPASSWORD=postgres gawjaay-backup-tools \
+            psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -v ON_ERROR_STOP=1 \
+            -c 'CREATE TABLE keep_me (id integer PRIMARY KEY); INSERT INTO keep_me VALUES (77);'
+          docker run --rm --network host -e PGPASSWORD=postgres gawjaay-backup-tools \
+            psql -h 127.0.0.1 -U postgres -d gawjaay_source -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE backup_probe (id integer PRIMARY KEY, label text NOT NULL); INSERT INTO backup_probe VALUES (1, 'boutique-bakel'), (2, 'commande-test'), (3, 'stock-42');"
+      - name: Create age key, SeaweedFS S3 endpoint and test environment
+        run: |
+          docker run --detach --name gawjaay-s3mock -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=test-access-key \
+            -e AWS_SECRET_ACCESS_KEY=test-secret-key \
+            chrislusf/seaweedfs:latest server -s3
+          for attempt in $(seq 1 30); do
+            if curl --silent --output /dev/null http://127.0.0.1:8333/; then break; fi
+            sleep 2
+          done
+          docker run --rm --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
+            age-keygen -o "$RUNNER_TEMP/gawjaay-age-identity.txt"
+          recipient="$(docker run --rm --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" gawjaay-backup-tools \
+            age-keygen -y "$RUNNER_TEMP/gawjaay-age-identity.txt")"
+          cat > "$RUNNER_TEMP/backup-test.env" <<EOF
+          AWS_ACCESS_KEY_ID=test-access-key
+          AWS_SECRET_ACCESS_KEY=test-secret-key
+          AWS_DEFAULT_REGION=us-east-1
+          BACKUP_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_source
+          RESTORE_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_restore
+          OVH_S3_ENDPOINT=http://127.0.0.1:8333
+          OVH_S3_REGION=us-east-1
+          OVH_S3_BUCKET=gawjaay-backups
+          BACKUP_AGE_RECIPIENT=$recipient
+          RESTORE_AGE_IDENTITY_FILE=$RUNNER_TEMP/gawjaay-age-identity.txt
+          RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE
+          EOF
+          chmod 600 "$RUNNER_TEMP/backup-test.env"
+          docker run --rm --network host --user 0:0 --env-file "$RUNNER_TEMP/backup-test.env" \
+            gawjaay-backup-tools aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 mb s3://gawjaay-backups
+      - name: Reject insecure remote S3 endpoints
+        run: |
+          if docker run --rm --user 0:0 -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e OVH_S3_ENDPOINT=http://s3.example.com \
+            gawjaay-backup-tools bash ops/ovh/backup.sh; then
+            echo "ERREUR: la sauvegarde aurait dû refuser un endpoint HTTP distant." >&2
+            exit 1
+          fi
+          if docker run --rm --user 0:0 -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e OVH_S3_ENDPOINT=http://s3.example.com \
+            -e RESTORE_S3_KEY=daily/gawjaay-20260101T000000Z.dump.age \
+            gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser un endpoint HTTP distant." >&2
+            exit 1
+          fi
+      - name: Back up, upload, download, decrypt and restore
+        run: |
+          output="$(docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" \
+            gawjaay-backup-tools bash ops/ovh/backup.sh)"
+          printf '%s\n' "$output"
+          key="$(printf '%s\n' "$output" | sed -n 's/^BACKUP_KEY=//p')"
+          test -n "$key"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" \
+            -e BACKUP_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_empty \
+            gawjaay-backup-tools bash ops/ovh/backup.sh; then
+            echo "ERREUR: une base sans tables ne doit pas produire de sauvegarde." >&2
+            exit 1
+          fi
+          # Le script doit refuser un manifeste altéré avant toute écriture en base.
+          manifest_path="$RUNNER_TEMP/backup-manifest.json"
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "s3://gawjaay-backups/$key.manifest.json" "$manifest_path"
+          jq '.sha256 = "0000000000000000000000000000000000000000000000000000000000000000"' \
+            "$manifest_path" > "$manifest_path.tampered"
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path.tampered" "s3://gawjaay-backups/$key.manifest.json"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
+            gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser un manifeste altéré." >&2
+            exit 1
+          fi
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path" "s3://gawjaay-backups/$key.manifest.json"
+          # Le manifeste doit aussi refuser un inventaire de tables falsifié.
+          jq '.publicTableNames = ["wrong_table"]' "$manifest_path" > "$manifest_path.wrong-tables"
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path.wrong-tables" "s3://gawjaay-backups/$key.manifest.json"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
+            gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser un inventaire de tables falsifié." >&2
+            exit 1
+          fi
+          docker run --rm --network host --user 0:0 -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --env-file "$RUNNER_TEMP/backup-test.env" gawjaay-backup-tools \
+            aws --endpoint-url http://127.0.0.1:8333 --region us-east-1 s3 cp \
+            "$manifest_path" "s3://gawjaay-backups/$key.manifest.json"
+          docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" -e RESTORE_S3_KEY="$key" \
+            gawjaay-backup-tools bash ops/ovh/restore.sh
+          restored="$(docker run --rm --network host -e PGPASSWORD=postgres \
+            gawjaay-backup-tools psql -h 127.0.0.1 -U postgres -d gawjaay_restore -Atqc \
+            "SELECT string_agg(id || ':' || label, ',' ORDER BY id) FROM backup_probe")"
+          test "$restored" = "1:boutique-bakel,2:commande-test,3:stock-42"
+          if docker run --rm --network host --user 0:0 \
+            -v "$GITHUB_WORKSPACE:/repo" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w /repo \
+            --env-file "$RUNNER_TEMP/backup-test.env" \
+            -e RESTORE_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/gawjaay_nonempty \
+            -e RESTORE_S3_KEY="$key" gawjaay-backup-tools bash ops/ovh/restore.sh; then
+            echo "ERREUR: la restauration aurait dû refuser une cible non vide." >&2
+            exit 1
+          fi
+          echo "Vérification de la conservation de la table témoin après refus de restauration"
+          kept="$(docker run --rm --network host --entrypoint bash -e PGPASSWORD=postgres \
+            gawjaay-backup-tools -lc 'psql -h 127.0.0.1 -U postgres -d gawjaay_nonempty -Atqc "SELECT id FROM keep_me"')"
+          test "$kept" = "77"
+          echo "Backup chiffré + transfert S3 + contrôle SHA-256 + restauration + refus cible non vide : OK"
+      - name: Stop disposable S3 emulator
+        if: always()
+        run: docker rm -f gawjaay-s3mock || true

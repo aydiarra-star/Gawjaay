@@ -1,0 +1,17 @@
+{$APP_DOMAIN} {
+  encode zstd gzip
+  root * /srv
+
+  @api path /api/*
+  handle @api {
+    reverse_proxy api:4000
+  }
+
+  @runtimeConfig path /config.js
+  header @runtimeConfig Cache-Control "no-store"
+
+  handle {
+    try_files {path} /index.html
+    file_server
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "gawjaay-daily-backups-35-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "daily/" },
+      "Expiration": { "Days": 35 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 90 }
+    }
+  ]
+}
