@@ -61,6 +61,34 @@ npm run test:e2e             # Playwright (desktop + mobile) — nécessite un b
 - Hébergement : `render.yaml` (API Docker + PostgreSQL) ou `docker-compose.yml` (VPS). GitHub Pages n'héberge **pas** l'API.
 - **Publication Pages** : la publication de production est assurée par `.github/workflows/deploy-pages.yml` après un push sur `main` ; le job refuse les exécutions depuis une autre branche. Le script CLI `npm run connect:api` reste un outil manuel et nécessite un jeton Git avec `contents: write`.
 
+## Invariants de sécurité et d'intégrité (à préserver)
+
+- **Références inter-tables = isolation.** Une clé étrangère Prisma garantit que la ligne
+  visée existe, pas qu'elle appartient à l'organisation. Toute référence fournie par le
+  client (`categoryId`, `supplierId`, `parentId`, …) passe par
+  `apps/api/src/lib/organization-refs.ts` (`assertOrganizationReference` /
+  `assertProductReferences`). Sans ce contrôle, `GET /suppliers/:id` exposait les produits
+  et achats d'une autre organisation. Les routes de lecture croisées (`/suppliers/:id`)
+  refiltrent par `organizationId` par défense en profondeur. Test : `test/tenant-references.test.ts`.
+- **Un seul propriétaire.** `POST /users` et `PATCH /users/:membershipId` refusent tous
+  deux d'attribuer `OWNER`, et la désactivation d'une adhésion `OWNER` est refusée
+  (sinon un ADMIN, qui a `users:manage`, peut s'auto-promouvoir ou verrouiller le
+  propriétaire). Test : `test/users-permissions.test.ts`.
+- **Prix de caisse = prix serveur.** `GET /inventory` expose `price` (prix réellement
+  facturé, Offre Flash incluse), `normalPrice` et `flashPrice` par boutique ; le POS
+  encaisse ce prix. Facturer un autre montant fait refuser la vente (le serveur ne
+  conserve jamais de trop-perçu). Test : `test/pos-pricing.test.ts`.
+- **Recherche indépendante du moteur.** `contains` est insensible à la casse sur SQLite
+  mais **sensible** sur PostgreSQL : toute recherche passe par une colonne normalisée
+  (`Product.searchName`, `buildProductSearchText` / `normalizeSearchTerm` de
+  `@gawjaay/shared`). Tests : `test/catalog-search.test.ts`. Reste à faire : clients
+  (`/customers?search=`) et annonces (`/public/listings?search=`) — nécessite une
+  migration additive de normalisation.
+- **Aucune migration sans preuve.** Les migrations sont rejouées sur un PostgreSQL réel
+  (`test/migrations-postgres.test.ts`, PGlite) et comparées à `schema.prisma`. Toute
+  nouvelle migration doit rester additive et être testée sur base isolée, jamais sur la
+  production.
+
 ## Marketplace M4 — « Acheter » (parcours acheteur)
 - Principe conservé : *« GawJaay donne l'information. L'acheteur décide. »* Aucun classement / score / note / « meilleure vente ».
 - Backend : `Order.clientRequestId` (nullable) + index unique `(storeId, clientRequestId)` → **idempotence** (double clic / retry = une seule commande). Migration additive `20261006_marketplace_m4` (aucune suppression).

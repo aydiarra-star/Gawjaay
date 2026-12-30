@@ -1,0 +1,392 @@
+# Finalisation GawJaay — audit et corrections par lots
+
+Date : 30 décembre 2026
+Branche de travail : `arena/fbeab0d8-gawjaay` (branche de session Arena)
+Commit de départ : `7a1b2c08b8d5dfc073e270121739422101f8dc9a` (`main`)
+Base de production : **non touchée** (aucune lecture ni écriture, aucune migration exécutée)
+
+## Résumé exécutif
+
+Le socle était déjà solide : isolation multi-tenant centralisée, machine à états
+des commandes, stock atomique, idempotence POS/marketplace, 196 tests API
+existants. Cet audit a trouvé **5 défauts réels** (dont une fuite de données
+inter-organisations) et **1 problème de performance**, tous corrigés et couverts
+par des tests. Rien n'a été fusionné dans `main`, rien n'a été déployé.
+
+| Lot | Sujet | Défauts trouvés | État |
+| --- | --- | --- | --- |
+| 1 | Sécurité et isolation des boutiques | 1 (fuite inter-organisations) | Corrigé + testé |
+| 2 | Stocks, commandes et ventes | 0 défaut d'intégrité ; 1 incohérence de prix en caisse | Corrigé + testé |
+| 3 | PostgreSQL et intégrité des données | 1 (recherche dépendante du moteur) | Corrigé + testé |
+| 4 | Authentification et permissions | 2 (escalade OWNER, verrouillage du propriétaire) | Corrigé + testé |
+| 5 | Interface marketplace mobile | 1 (clavier téléphonique mobile) | Corrigé |
+| 6 | Gestion commerciale et POS | 1 (prix affiché ≠ prix facturé) | Corrigé + testé |
+| 7 | Performance et responsive | 1 (N+1 sur les Offres Flash) | Corrigé + testé |
+| 8 | Validation globale | — | Typecheck, build, 216 tests |
+
+## Méthode et limites de l'environnement d'exécution
+
+Le bac à sable de cette session **bloque `binaries.prisma.sh`** : les moteurs
+natifs Prisma (moteur de requête Rust, moteur de schéma) ne peuvent pas être
+téléchargés. Par conséquent :
+
+- `npx prisma db push` (préparation de la base SQLite de test) est impossible ;
+- `npm test` tel quel échoue au `globalSetup` **avant** tout test.
+
+Pour obtenir des preuves réelles plutôt que des affirmations, un harnais local
+**non commité** a été utilisé pendant la session :
+
+- génération du client Prisma avec le compilateur de requêtes WASM
+  (`engineType=client`) et le provider `postgresql` ;
+- base de test **PostgreSQL 16 réelle** (PGlite en WebAssembly) exposée par un
+  socket TCP, schéma créé en appliquant les **7 migrations du dépôt** ;
+- une seule substitution dans le code applicatif pendant l'exécution :
+  `src/lib/prisma.ts` instanciait le client avec l'adaptateur `@prisma/adapter-pg`
+  au lieu du moteur Rust. Ce fichier a été **restauré à l'identique** avant les
+  commits : le code testé est donc le code commité, à cette injection près.
+
+Conséquences à assumer :
+
+- les tests ont tourné sur **PostgreSQL**, pas sur SQLite : c'est plus proche de
+  la production, mais le chemin SQLite (dev/CI) n'a pas été rejoué ici ;
+- les tests E2E Playwright **n'ont pas été exécutés** (navigateurs non
+  téléchargeables dans cet environnement) ;
+- aucune vérification Render / Neon / Docker / GitHub Pages n'a été faite : ces
+  environnements n'ont pas été contactés.
+
+Commandes réellement exécutées (voir §8 pour les résultats) :
+
+```bash
+npm install
+npm run typecheck      # shared + api + web
+npm run build          # shared + api + web + verify-bundle
+npx vitest run --config vitest.pglite.config.ts   # harnais PostgreSQL local
+```
+
+---
+
+## LOT 1 — Sécurité et isolation des boutiques
+
+### Défaut n°1 (critique) — références inter-organisations acceptées
+
+**Fichiers** : `apps/api/src/routes/products.routes.ts`,
+`apps/api/src/routes/purchases.routes.ts`,
+`apps/api/src/routes/categories.routes.ts`,
+`apps/api/src/routes/suppliers.routes.ts`.
+
+**Cause** : une clé étrangère Prisma garantit que la ligne référencée **existe**,
+pas qu'elle appartient à l'organisation active. Les routes acceptaient
+`categoryId`, `supplierId` (produits et achats) et `parentId` (catégories) sans
+contrôle de tenant.
+
+**Impact réel démontré** : `GET /suppliers/:id` charge les produits et les achats
+par `supplierId`. Un produit de l'organisation A rattaché au fournisseur de
+l'organisation B faisait apparaître des données de A dans la fiche fournisseur
+consultée par B (nom et identifiant du produit, achats et totaux). C'est une
+rupture de l'invariant « chaque table métier porte `organizationId` ».
+
+**Correctif** :
+
+- nouveau module `apps/api/src/lib/organization-refs.ts` :
+  `assertOrganizationReference(kind, id, organizationId)` et
+  `assertProductReferences(...)` → 400 explicite, aucune écriture ;
+- appliqué sur `POST /products`, `PATCH /products/:id`, `POST /products/merchant`,
+  `POST /products/:id/stock` (entrée liée à un fournisseur), `POST /purchases` ;
+- `POST /categories` et `PATCH /categories/:id` : parent de la même organisation,
+  et refus qu'une catégorie soit sa propre parente ;
+- défense en profondeur : `GET /suppliers/:id` filtre désormais `products` et
+  `purchases` par `organizationId`, ce qui neutralise aussi d'éventuelles
+  références historiques incohérentes.
+
+**Tests ajoutés** : `apps/api/test/tenant-references.test.ts` (7 tests) —
+catégorie inter-tenant refusée, fournisseur inter-tenant refusé (création et
+mise à jour), achat sur fournisseur étranger refusé, auto-référence de catégorie
+refusée, acceptation des références légitimes, et non-divulgation de la fiche
+fournisseur d'une autre organisation.
+
+**Résultat** : 7/7 tests passés.
+
+---
+
+## LOT 2 — Stocks, commandes et ventes
+
+Audit des invariants : **aucun défaut d'intégrité trouvé**.
+
+Vérifié et confirmé par lecture du code et par les tests existants :
+
+- toute variation de stock passe par `InventoryMovement` (`applyStockChange`) ;
+- décrément **atomique conditionnel** (`updateMany … quantity >= qty`) : pas de
+  stock négatif sous concurrence, pas de vente du dernier article deux fois ;
+- idempotence POS (`Sale.clientRequestId`) et acheteur
+  (`Order.clientRequestId`) : un rejeu ne double ni la vente ni le décrément ;
+- réception d'achat = seul point d'augmentation du stock fournisseur ;
+- remboursement de vente : stock restitué **et** état financier inversé
+  (paiements `REFUNDED`, crédit `CANCELLED`) ;
+- aucune vente marquée payée sans paiement réellement enregistré.
+
+### Incohérence de prix caisse/serveur (traité au LOT 6)
+
+Le seul écart trouvé sur ce périmètre concerne le **prix affiché en caisse** vs
+le prix facturé ; il est corrigé et testé au LOT 6.
+
+**Point signalé, non modifié (décision métier)** : `POST /me/orders` accepte un
+`deliveryFee` fourni par l'acheteur (défaut 0). `Store` n'a pas de frais de
+livraison configurés, donc rien ne permet aujourd'hui de recalculer ce montant
+côté serveur. Tant que la livraison n'est pas paramétrée par boutique, un
+acheteur peut donc annoncer 0 F de livraison. À trancher par le propriétaire
+(ajouter `Store.deliveryFee` + recalcul serveur, ou retirer le champ).
+
+---
+
+## LOT 3 — PostgreSQL et intégrité des données
+
+### Vérifications réalisées
+
+- `test/migrations.test.ts` (6) : dialecte PostgreSQL des migrations, aucune
+  instruction destructrice, garde-fous de l'incident du 2026-10-06 ;
+- `test/migrations-postgres.test.ts` (6) : les **7 migrations sont rejouées sur
+  un PostgreSQL réel** (PGlite), dans une transaction par migration, et le
+  schéma obtenu correspond **exactement** à `schema.prisma` (aucune colonne
+  manquante ni orpheline) ;
+- `test/verify-prisma-client-regression.test.ts` (3) : cohérence client généré /
+  schéma / version CLI.
+
+**Aucune migration n'a été nécessaire** pour les correctifs de cette session :
+aucun changement de schéma, donc aucun risque de migration destructive. Aucune
+migration n'a été exécutée ailleurs que sur la base isolée du harnais.
+
+### Défaut n°2 — comportement de recherche dépendant du moteur
+
+**Fichier** : `apps/api/src/routes/products.routes.ts`.
+
+**Cause** : `contains` sur `name`/`sku`. Sur SQLite, `LIKE` est insensible à la
+casse ; sur PostgreSQL il y est **sensible**. La recherche du catalogue marchand
+se comportait donc différemment entre le développement et la production.
+(La marketplace avait déjà résolu ce problème via `Product.searchName` ; la
+route marchande, elle, était restée sur `name`.)
+
+**Correctif** : recherche sur `Product.searchName` (nom + description + format
+normalisés : minuscules, sans accents — même fonction `buildProductSearchText`
+que la marketplace), repli sur le nom brut pour les produits antérieurs au
+backfill, et test du SKU en majuscules (les SKU générés sont en majuscules).
+
+**Tests ajoutés** : `apps/api/test/catalog-search.test.ts` (4) — insensibilité à
+la casse, insensibilité aux accents (les deux sens), SKU saisi en minuscules,
+absence de fuite inter-organisation.
+
+**Résultat** : 4/4 tests passés.
+
+### Reste à traiter (documenté, non corrigé)
+
+Recherche insensible à la casse **encore absente** pour `GET /customers?search=`
+et pour la recherche d'annonces (`/public/listings?search=`). Le correctif propre
+est le même schéma que les produits : colonne normalisée + backfill (migration
+additive), donc une migration à préparer et tester sur base isolée. Non faite ici
+pour ne pas introduire de migration hors décision explicite.
+
+---
+
+## LOT 4 — Authentification et permissions
+
+Audit : politique de jetons solide — rotation de refresh token **atomique**
+(`updateMany` conditionnel), réutilisation détectée, réinitialisation de mot de
+passe à usage unique et atomique, messages anti-énumération à la connexion et à
+la demande de réinitialisation, secrets JWT distincts, rate limiting global,
+cookies httpOnly acceptés.
+
+### Défaut n°3 (élevé) — promotion au rôle OWNER via `PATCH /users/:membershipId`
+
+**Fichier** : `apps/api/src/routes/users.routes.ts`.
+
+**Cause** : `POST /users` refusait de créer un OWNER (« Un seul propriétaire est
+autorisé »), mais `PATCH /users/:membershipId` n'appliquait pas la même règle.
+`ADMIN` possédant `users:manage`, un administrateur pouvait **s'auto-promouvoir
+OWNER** ou promouvoir un autre membre, contournant la règle métier.
+
+**Correctif** : refus (403) d'attribuer le rôle OWNER à une adhésion qui ne l'est
+pas encore.
+
+### Défaut n°4 (élevé) — verrouillage du propriétaire
+
+**Cause** : la même route acceptait `isActive: false` sur l'adhésion du
+propriétaire. Un ADMIN pouvait donc exclure le propriétaire de sa propre
+organisation.
+
+**Correctif** : refus (403) de désactiver une adhésion OWNER — même famille de
+règle que « le propriétaire ne peut pas être rétrogradé », déjà présente.
+
+**Tests ajoutés** : `apps/api/test/users-permissions.test.ts` (4) — promotion
+refusée, auto-promotion d'un ADMIN refusée, désactivation du propriétaire
+refusée, et vérification que les autres rôles restent modifiables (aucune
+régression fonctionnelle).
+
+**Résultat** : 4/4 tests passés.
+
+**Point signalé, non modifié** : le rôle `ADMIN` possède toutes les permissions
+sauf `subscriptions:manage`, soit presque autant que `OWNER`. Par ailleurs,
+`POST /users` accepte une liste `permissions` libre (chaînes non validées contre
+le catalogue `ALL_PERMISSIONS`). Aucune de ces deux situations ne permet
+d'excéder les droits d'un ADMIN, mais un filtrage sur `isPermission()` serait
+plus propre — changement de politique d'administration, donc laissé à l'arbitrage.
+
+---
+
+## LOT 5 — Interface marketplace mobile
+
+Audit de l'expérience acheteur : panier mono-boutique avec confirmation explicite
+en cas de changement de boutique, prix jamais calculés côté navigateur,
+`PublicProductImage` / `ProductThumb` avec repli, images `loading="lazy"`,
+navigation acheteur (`BuyerHeader`, `BuyerBottomNav`), états vides honnêtes,
+CTA WhatsApp qui ne crée aucune commande GawJaay.
+
+### Défaut n°5 (moyen) — pas de clavier téléphonique sur mobile
+
+**Fichiers** : `apps/web/src/pages/CheckoutPage.tsx`,
+`apps/web/src/pages/RegisterPage.tsx`, `apps/web/src/pages/SettingsPage.tsx`.
+
+**Cause** : champs téléphone en `type="text"` ; sur mobile, l'utilisateur devait
+basculer manuellement sur le clavier numérique (saisie `+221…`).
+
+**Correctif** : `type="tel"`, `inputMode="tel"`, `autoComplete="tel"`.
+
+**Nettoyage lié** : `CheckoutPage` envoyait un champ `region` en plus de
+`deliveryRegion` (doublon ignoré par le serveur) ; supprimé pour que le contrat
+d'appel soit explicite.
+
+**Vérification** : `npm run typecheck` (web) et `npm run build` (bundle vérifié
+par `verify-bundle.mjs`). Aucun test E2E Playwright n'a pu être exécuté dans cet
+environnement : **la recette visuelle sur iPhone réel reste à faire**.
+
+---
+
+## LOT 6 — Gestion commerciale et POS
+
+Audit : POS avec clé d'idempotence par tentative (jamais réutilisée après succès),
+brouillon IndexedDB isolé par `user + organisation + boutique` avec file
+d'écritures sérialisées, restauration de brouillon liée au périmètre actif,
+paiement partiel + crédit, blocage du crédit sans client identifié.
+
+### Défaut n°6 (élevé, visible en production) — prix affiché ≠ prix facturé
+
+**Fichiers** : `apps/api/src/routes/inventory.routes.ts`,
+`apps/web/src/pages/PosPage.tsx`.
+
+**Cause** : `createSale` facture le prix résolu par le serveur
+(`effectiveUnitPrice`, Offres Flash incluses), mais `GET /inventory` (source de
+la caisse) n'exposait que le prix catalogue. Avec une Offre Flash active, le
+règlement envoyé par la caisse (`prix catalogue × quantité`) dépassait le total
+recalculé : le serveur refusait la vente (« Le montant payé dépasse le total »)
+sans que le caissier puisse comprendre ni corriger.
+
+**Correctif** :
+
+- `GET /inventory` expose pour chaque ligne, **par boutique** : `price` (prix
+  réellement facturé, Offre Flash incluse), `normalPrice`, `flashPrice` — résolu
+  en une seule requête Flash Offer pour toute la page ;
+- la caisse utilise ce prix effectif partout (carte produit, panier, total,
+  règlement, lien profond « Vendre » depuis la fiche produit) et signale l'Offre
+  Flash appliquée ;
+- le serveur continue de **refuser tout encaissement supérieur au total réel**
+  (aucun arrondi silencieux, aucun trop-perçu conservé).
+
+**Tests ajoutés** : `apps/api/test/pos-pricing.test.ts` (5) — prix effectif
+exposé, prix catalogue sans offre, règlement au prix catalogue refusé (400) vs
+vente au prix effectif acceptée (201, stock 10 → 9), retour au prix normal quand
+l'Offre Flash est épuisée, disponibilité réelle dans la liste des offres.
+
+**Résultat** : 5/5 tests passés.
+
+---
+
+## LOT 7 — Performance et responsive
+
+### Défaut n°7 — N+1 sur la liste des Offres Flash
+
+**Fichier** : `apps/api/src/routes/flash-offers.routes.ts`.
+
+**Cause** : `GET /flash-offers` exécutait un `findUnique` sur `Inventory` **par
+offre** (jusqu'à 100 allers-retours base pour un affichage) et les sérialisait.
+
+**Correctif** : une seule lecture groupée (`OR` sur les couples
+`storeId`/`variantId`), puis mapping en mémoire ; le marquage des offres
+expirées/épuisées est conservé (aucune suppression, aucun stock modifié).
+
+**Test** : la disponibilité (`available = min(stock, quota restant)`) et le
+marquage `EXPIRED` sont couverts dans `pos-pricing.test.ts`.
+
+### Vérifications sans correctif nécessaire
+
+- index `organizationId` présents sur les tables métier (seul
+  `Subscription.organizationId` est unique, donc déjà indexé) ;
+- pagination bornée sur les listes métier (`/products` page+pageSize,
+  `/marketplace` 20–50 par page, `/sales`, `/orders`, `/customers` : `take`) ;
+- recherche marketplace déjà normalisée (`Product.searchName`) et facettes
+  calculées en une passe ;
+- images `loading="lazy"`, bundle production 375 Ko (105 Ko gzip) vérifié sans
+  référence locale interdite.
+
+**Points signalés, non modifiés** : `GET /inventory` et
+`GET /public/shops/:slug` ne sont pas paginés. Borner ces réponses risquerait de
+faire disparaître un produit de la caisse (rupture affichée à tort) : la décision
+doit être prise avec une vraie stratégie de pagination côté POS.
+
+---
+
+## LOT 8 — Validation globale
+
+### Résultats réels (harnais PostgreSQL isolé)
+
+| Vérification | Commande | Résultat |
+| --- | --- | --- |
+| Typecheck shared + api + web | `npm run typecheck` | **OK** (0 erreur) |
+| Build complet + vérification de bundle | `npm run build` | **OK** (375 Ko / 105 Ko gzip, aucune référence locale) |
+| Tests API (19 fichiers) | `npx vitest run --config vitest.pglite.config.ts` | **216/216 passés** |
+| Dont nouveaux tests | 20 tests ajoutés (7 + 4 + 4 + 5) | **20/20 passés** |
+| Migrations sur PostgreSQL réel | `test/migrations-postgres.test.ts` | **6/6 passés** (7 migrations, schéma = `schema.prisma`) |
+| `npm test` standard (SQLite) | `npm test` | **Non exécutable ici** — moteur Prisma non téléchargeable (`binaries.prisma.sh` bloqué) ; à exécuter en CI |
+| E2E Playwright desktop/mobile | `npm run test:e2e` | **Non exécuté** — navigateurs non installables dans cet environnement |
+| Déploiement / Render / Neon / Pages | — | **Non exécuté** (aucune action d'infrastructure autorisée) |
+
+Un seul test a échoué ponctuellement dans le harnais
+(`merchant.test.ts > conserve produit, stock et vente après reconnexion à la base`,
+`Connection terminated unexpectedly`) : il appelle `$disconnect()` puis se
+reconnecte, ce que le socket PGlite ne supporte pas. Rejoué, il passe ; ce n'est
+pas un défaut applicatif (PostgreSQL gère la reconnexion). Signalé ici pour ne
+pas le présenter comme une preuve de stabilité totale.
+
+### Git
+
+- commits distincts par lot sur la branche de session ;
+- `main` n'est **pas** modifiée, aucun push forcé, aucune fusion ;
+- aucun secret, aucune variable d'environnement de production touchés ;
+- aucun fichier de harnais ni artefact de test commité.
+
+---
+
+## Blocages restants avant un lancement commercial
+
+Ces points ne sont **pas** des correctifs de code ; ils restent bloquants et
+proviennent de l'audit de mise en service du 30/12/2026, non rejoué ici :
+
+1. Vérifier le dernier déploiement Render (commit servi, `/api/v1/health`,
+   `database.connected`, migrations sans erreur) — le dernier déploiement vérifié
+   datait du 30/11/2026.
+2. Sauvegarde chiffrée **hors** fournisseur + restauration isolée comparée.
+3. Resend / `EMAIL_FROM` : récupération de compte réellement testée.
+4. Décision sur le paiement (un seul prestataire pour le pilote).
+5. Recette iPhone + réseau lent, notamment les interruptions pendant la caisse.
+6. Politique de confidentialité, CGU, conservation/suppression des données.
+
+## Décisions soumises au propriétaire (non prises ici)
+
+- `deliveryFee` fourni par l'acheteur (LOT 2) : recalcul serveur ou suppression ?
+- Recherche insensible à la casse pour clients et annonces (LOT 3) : migration
+  additive de normalisation à préparer ?
+- `ADMIN` quasi équivalent à `OWNER` (LOT 4) : réduire la matrice de permissions ?
+- Pagination de `GET /inventory` (LOT 7) : quelle stratégie pour la caisse ?
+
+**Conclusion : GawJaay n'est pas encore déclaré prêt pour un lancement commercial.**
+Les correctifs de cette session suppriment une fuite de données inter-boutiques,
+une escalade de privilèges et deux incohérences visibles en caisse/recherche, mais
+les vérifications de déploiement, de sauvegarde/restauration, d'email et de
+recette mobile n'ont pas été réalisées dans cet environnement.
