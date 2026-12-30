@@ -100,6 +100,25 @@ describe('auth', () => {
     expect(reuse.status).toBe(401);
   });
 
+  it('n’autorise qu’une seule rotation lorsque le même refresh token est présenté en parallèle', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'refresh-race@example.test',
+      password: 'Password123!',
+      fullName: 'Owner Test',
+      organizationName: 'Org A',
+      storeName: 'Store A',
+    });
+    const oldToken = reg.body.refreshToken;
+
+    const responses = await Promise.all([
+      request(app).post('/api/v1/auth/refresh').send({ refreshToken: oldToken }),
+      request(app).post('/api/v1/auth/refresh').send({ refreshToken: oldToken }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+    expect(await prisma.refreshToken.count({ where: { userId: reg.body.user.id, revokedAt: null } })).toBe(1);
+  });
+
   it('réinitialise le mot de passe avec un jeton valide (usage unique)', async () => {
     await request(app).post('/api/v1/auth/register').send({
       email: 'reset@example.test',
@@ -123,6 +142,36 @@ describe('auth', () => {
 
     const reuse = await request(app).post('/api/v1/auth/reset-password').send({ token, password: 'OtherPassword123!' });
     expect(reuse.status).toBe(400);
+  });
+
+  it('ne permet qu’une seule consommation concurrente du même lien de réinitialisation', async () => {
+    await request(app).post('/api/v1/auth/register').send({
+      email: 'reset-race@example.test',
+      password: 'Password123!',
+      fullName: 'Owner Test',
+      organizationName: 'Org A',
+      storeName: 'Store A',
+    });
+
+    const forgot = await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset-race@example.test' });
+    const token = forgot.body.devToken;
+    expect(token).toBeTruthy();
+
+    const responses = await Promise.all([
+      request(app).post('/api/v1/auth/reset-password').send({ token, password: 'FirstPassword123!' }),
+      request(app).post('/api/v1/auth/reset-password').send({ token, password: 'SecondPassword123!' }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 400]);
+    const firstLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'reset-race@example.test',
+      password: 'FirstPassword123!',
+    });
+    const secondLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'reset-race@example.test',
+      password: 'SecondPassword123!',
+    });
+    expect([firstLogin.status, secondLogin.status].sort()).toEqual([200, 401]);
   });
 
   it('invalide les anciens liens lorsqu’une nouvelle demande de récupération est faite', async () => {
