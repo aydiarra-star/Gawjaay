@@ -79,3 +79,21 @@ describe('recherche du catalogue — insensible à la casse et aux accents', () 
     expect((await search(b, 'mangue')).length).toBe(1);
   });
 });
+
+describe('recherche — produits historiques (searchName NULL)', () => {
+  it('reste trouvable en minuscules même avant le backfill (correspondance normalisée)', async () => {
+    const org = await createOrg('search-legacy');
+    const id = await createNamedProduct(org, { name: 'Mangue Kent', sku: 'LEG-MAN-1' });
+
+    // Simule un produit créé avant l'ajout de `searchName` (colonne encore NULL).
+    await prisma.product.update({ where: { id }, data: { searchName: null } });
+
+    // Sur PostgreSQL, `contains` est sensible à la casse : sans variantes de
+    // casse, « mangue » ne retrouverait pas « Mangue Kent ».
+    expect((await search(org, 'mangue')).map((p) => p.id)).toContain(id);
+    expect((await search(org, 'Mangue Kent')).map((p) => p.id)).toContain(id);
+
+    // Le backfill (migration 20261230_backfill_product_search_name) est couvert
+    // par `test/search-backfill.test.ts`.
+  });
+});

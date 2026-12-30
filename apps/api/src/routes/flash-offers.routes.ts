@@ -1,7 +1,7 @@
 import {Router} from 'express'; import {z} from 'zod';
 import {asyncHandler} from '../lib/asyncHandler.js'; import {prisma} from '../lib/prisma.js'; import {AppError} from '../lib/errors.js'; import {audit} from '../lib/audit.js';
 import {authenticate} from '../middleware/auth.js'; import {requireOrganization,requirePermission,assertStoreAccess} from '../middleware/tenant.js';
-import {createFlashOffer,flashRemaining} from '../services/flash-offers.service.js';
+import {closeFlashOffer,createFlashOffer,flashRemaining} from '../services/flash-offers.service.js';
 const router=Router(); router.use(authenticate,requireOrganization);
 const createSchema=z.object({storeId:z.string(),variantId:z.string(),flashPrice:z.number().int().positive(),quantityLimit:z.number().int().positive().nullable().optional(),endsAt:z.string().datetime().nullable().optional()});
 router.post('/',requirePermission('products:update'),asyncHandler(async(req,res)=>{if(!req.auth)throw AppError.unauthorized();const i=createSchema.parse(req.body);assertStoreAccess(req,i.storeId);const offer=await prisma.$transaction(tx=>createFlashOffer(tx,req.auth!.organizationId,{...i,endsAt:i.endsAt?new Date(i.endsAt):null}));await audit({organizationId:req.auth.organizationId,userId:req.auth.userId,action:'flash_offer.create',entity:'flashOffer',entityId:offer.id});res.status(201).json({offer});}));
@@ -38,23 +38,26 @@ router.get('/', requirePermission('products:read'), asyncHandler(async (req, res
   const stockByKey = new Map(inventories.map((inv) => [`${inv.storeId}:${inv.variantId}`, inv.quantity]));
 
   const now = new Date();
-  const expiredIds: string[] = [];
+  const toClose: Array<{ id: string; quantityLimit: number | null; quantitySold: number }> = [];
   const result = offers.map((offer) => {
     const active = offer.status === 'ACTIVE'
       && (!offer.endsAt || offer.endsAt > now)
       && (offer.quantityLimit == null || offer.quantitySold < offer.quantityLimit);
-    if (!active && offer.status === 'ACTIVE') expiredIds.push(offer.id);
+    if (!active && offer.status === 'ACTIVE') {
+      toClose.push({ id: offer.id, quantityLimit: offer.quantityLimit, quantitySold: offer.quantitySold });
+    }
     const stock = stockByKey.get(`${offer.storeId}:${offer.variantId}`) ?? 0;
     return { ...offer, available: active ? flashRemaining(offer, stock) : 0 };
   });
 
-  // Marquage honnête des offres expirées (aucune suppression, aucun stock touché).
-  if (expiredIds.length > 0) {
-    await Promise.all(expiredIds.map((id) => {
-      const offer = offers.find((o) => o.id === id);
-      const exhausted = offer?.quantityLimit != null && offer.quantitySold >= offer.quantityLimit;
-      return prisma.flashOffer.update({ where: { id }, data: { status: exhausted ? 'EXHAUSTED' : 'EXPIRED' } });
-    }));
+  // Marquage honnête des offres terminées : même règle que le reste du domaine
+  // (`closeFlashOffer` → `updateMany` conditionné à `status = 'ACTIVE'`), pour ne
+  // jamais écraser un `DISABLED` posé par le marchand ni un `EXHAUSTED` posé par
+  // une vente concurrente. Une seule transaction pour tout le lot.
+  if (toClose.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      for (const offer of toClose) await closeFlashOffer(tx, offer);
+    });
   }
 
   res.json({ offers: result });

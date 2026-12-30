@@ -74,6 +74,34 @@ function withPublication<T extends { marketplaceVisible: boolean }>(product: T, 
   };
 }
 
+/**
+ * Identifiants des produits HISTORIQUES (searchName NULL) correspondant au terme.
+ *
+ * `searchName` n'est alimenté qu'à l'écriture : les produits créés avant la M5.3
+ * sont NULL, et la migration `20261230_backfill_product_search_name` les normalise.
+ * Pour la fenêtre restante (ligne non encore backfillée), la comparaison se fait
+ * ici en mémoire avec la MÊME normalisation que la recherche, car `contains` est
+ * sensible à la casse sur PostgreSQL. Le balayage est borné : après backfill, ce
+ * chemin ne renvoie rien et ne coûte qu'une requête indexée sur searchName IS NULL.
+ */
+const LEGACY_SEARCH_SCAN_LIMIT = 1000;
+
+async function legacyProductIdsMatching(
+  organizationId: string,
+  categoryId: string | undefined,
+  term: string,
+): Promise<string[]> {
+  if (!term) return [];
+  const rows = await prisma.product.findMany({
+    where: { organizationId, isActive: true, searchName: null, ...(categoryId ? { categoryId } : {}) },
+    select: { id: true, name: true, description: true, format: true },
+    take: LEGACY_SEARCH_SCAN_LIMIT,
+  });
+  return rows
+    .filter((row) => buildProductSearchText([row.name, row.description, row.format]).includes(term))
+    .map((row) => row.id);
+}
+
 /** Liste paginée des produits de l'organisation active. */
 router.get('/', requirePermission('products:read'), asyncHandler(async (req, res) => {
   if (!req.auth) throw AppError.unauthorized();
@@ -87,6 +115,11 @@ router.get('/', requirePermission('products:read'), asyncHandler(async (req, res
   const search = normalizeSearchTerm(rawSearch);
   const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
 
+  // Produits historiques (searchName NULL) : résolus en mémoire, sinon un nom
+  // comme « Mangue Kent » resterait introuvable en tapant « mangue kent » sur
+  // PostgreSQL (comparaison sensible à la casse).
+  const legacyIds = await legacyProductIdsMatching(req.auth.organizationId, categoryId, search);
+
   const where = {
     organizationId: req.auth.organizationId,
     isActive: true,
@@ -95,8 +128,7 @@ router.get('/', requirePermission('products:read'), asyncHandler(async (req, res
       ? {
           OR: [
             { searchName: { contains: search } },
-            // Repli pour les produits antérieurs au backfill de `searchName`.
-            { AND: [{ searchName: null }, { name: { contains: rawSearch } }] },
+            ...(legacyIds.length > 0 ? [{ id: { in: legacyIds } }] : []),
             // SKU : générés en majuscules, on teste les deux formes pour rester
             // insensible à la casse quel que soit le moteur.
             { sku: { contains: rawSearch } },

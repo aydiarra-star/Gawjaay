@@ -199,7 +199,14 @@ export async function createSale(tx: Tx, orgId: string, input: CreateSaleInput) 
   const remaining = total - paid;
   if (remaining > 0) {
     if (!input.customerId) {
-      throw AppError.badRequest('Une vente à crédit nécessite un client identifié');
+      // Message explicite : le cas le plus fréquent n'est pas une vente à crédit
+      // volontaire mais un écart entre le prix affiché en caisse et le prix
+      // recalculé par le serveur (Offre Flash terminée entre-temps, prix changé).
+      throw AppError.badRequest(
+        `Le montant encaissé (${paid} F) ne couvre pas le total recalculé (${total} F). `
+        + 'Actualisez les prix de la caisse, ou sélectionnez un client pour vendre à crédit.',
+        { paid, total, remaining },
+      );
     }
     await tx.salePayment.create({
       data: { saleId: sale.id, amount: remaining, method: 'CREDIT', status: 'PENDING' },

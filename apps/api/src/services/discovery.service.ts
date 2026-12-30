@@ -12,6 +12,7 @@ import {
   normalizeSearchTerm,
   resolveUnitPrice,
   roundDistanceKm,
+  searchNameVariants,
   type FulfillmentMode,
   type SellerType,
 } from '@gawjaay/shared';
@@ -241,7 +242,12 @@ export async function discoverProducts(f: CommonFilters): Promise<Page<Marketpla
               { searchName: { contains: f.search } },
               // Repli honnête pour les lignes antérieures au backfill : nom brut,
               // insensible à la casse uniquement (documenté).
-              { AND: [{ searchName: null }, { name: { contains: f.search } }] },
+              {
+                AND: [
+                  { searchName: null },
+                  { OR: searchNameVariants(f.search).map((variant) => ({ name: { contains: variant } })) },
+                ],
+              },
             ],
           }
         : {}),

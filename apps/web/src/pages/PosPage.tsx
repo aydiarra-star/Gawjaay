@@ -159,8 +159,29 @@ export function PosPage() {
 
   const priceFor = (variantId: string, fallback: number): number => priceByVariant.get(variantId) ?? fallback;
 
+  // Les prix du panier suivent les prix serveur (rechargement du stock après une
+  // vente, une offre Flash terminée ou une erreur 409). Aucun écart silencieux
+  // entre ce qui est affiché et ce qui sera encaissé.
+  useEffect(() => {
+    if (!stock.data) return;
+    setCart((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const line of Object.values(current)) {
+        const serverPrice = priceByVariant.get(line.variantId);
+        if (serverPrice != null && serverPrice !== line.price) {
+          next[line.variantId] = { ...line, price: serverPrice };
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [priceByVariant, stock.data]);
+
   const lines = Object.values(cart);
-  const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+  // Toujours le prix SERVEUR : le panier ne doit jamais facturer un montant que
+  // le serveur ne reconnaît pas (Offre Flash terminée, prix modifié entre-temps).
+  const subtotal = lines.reduce((s, l) => s + priceFor(l.variantId, l.price) * l.quantity, 0);
   const paid = payMethod === 'CREDIT' ? Number(paidAmount || 0) : subtotal;
   const remaining = Math.max(0, subtotal - paid);
 
@@ -273,6 +294,9 @@ export function PosPage() {
       stock.reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Vente impossible');
+      // Le serveur est l'autorité : si le prix ou le stock a changé, on recharge
+      // pour réafficher immédiatement les valeurs réelles (aucun prix deviné).
+      stock.reload();
     } finally {
       setBusy(false);
     }

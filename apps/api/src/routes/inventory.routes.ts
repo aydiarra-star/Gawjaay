@@ -166,6 +166,15 @@ router.post('/transfer', requirePermission('stock:transfer'), asyncHandler(async
   assertStoreAccess(req, input.toStoreId);
   if (input.fromStoreId === input.toStoreId) throw AppError.badRequest('Boutiques identiques');
 
+  // Isolation : la variante transférée doit appartenir à l'organisation active.
+  // Sans ce contrôle, un transfert pouvait créer une ligne `Inventory` pour la
+  // variante d'une autre organisation dans ses propres boutiques.
+  const variant = await prisma.productVariant.findFirst({
+    where: { id: input.variantId, product: { organizationId: req.auth.organizationId } },
+    select: { id: true },
+  });
+  if (!variant) throw AppError.notFound('Variante introuvable');
+
   await prisma.$transaction(async (tx) => {
     await applyStockChange(tx, { storeId: input.fromStoreId, variantId: input.variantId, quantity: input.quantity, type: 'TRANSFER_OUT', userId: req.auth!.userId });
     await applyStockChange(tx, { storeId: input.toStoreId, variantId: input.variantId, quantity: input.quantity, type: 'TRANSFER_IN', userId: req.auth!.userId });

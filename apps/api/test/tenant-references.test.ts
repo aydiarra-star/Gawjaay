@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { app, auth, createOrg, createProduct, resetDb } from './helpers.js';
+import { app, auth, createOrg, createProduct, resetDb, setStock } from './helpers.js';
 import { prisma } from '../src/lib/prisma.js';
 
 /**
@@ -178,5 +178,38 @@ describe('isolation des références — fiche fournisseur', () => {
     const other = await request(app).get(`/api/v1/suppliers/${supplierB}`).set(auth(a));
     expect(other.status).toBe(404);
     expect(other.body.supplier).toBeUndefined();
+  });
+});
+
+describe('isolation des références — transfert de stock', () => {
+  it('refuse de transférer la variante d’une autre organisation', async () => {
+    const a = await createOrg('refs-a');
+    const b = await createOrg('refs-b');
+    const foreign = await createProduct(b, { price: 2500 });
+    const own = await createProduct(a, { price: 1500 });
+
+    // Deux boutiques de A, pour que le transfert soit structurellement valide.
+    // (Créée hors API : le plan FREE limite à une boutique, ce n'est pas le sujet ici.)
+    const secondStore = await prisma.store.create({
+      data: { organizationId: a.organizationId, name: 'Boutique secondaire', slug: `secondaire-${Date.now()}` },
+    });
+
+    const res = await request(app)
+      .post('/api/v1/inventory/transfer')
+      .set(auth(a))
+      .send({ fromStoreId: a.storeId, toStoreId: secondStore.id, variantId: foreign.variantId, quantity: 1 });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.message).toMatch(/Variante introuvable/);
+    // Aucune ligne de stock n'a été créée pour la variante d'une autre organisation.
+    expect(await prisma.inventory.count({ where: { variantId: foreign.variantId } })).toBe(0);
+
+    // Le transfert d'une variante légitime reste possible.
+    await setStock(a, own.variantId, 5);
+    const ok = await request(app)
+      .post('/api/v1/inventory/transfer')
+      .set(auth(a))
+      .send({ fromStoreId: a.storeId, toStoreId: secondStore.id, variantId: own.variantId, quantity: 2 });
+    expect(ok.status).toBe(200);
   });
 });
