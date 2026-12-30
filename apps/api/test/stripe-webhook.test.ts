@@ -4,7 +4,8 @@ import request from 'supertest';
 import { app, auth, createOrg, createProduct, resetDb, setStock } from './helpers.js';
 import { prisma } from '../src/lib/prisma.js';
 import { env } from '../src/config/env.js';
-import { buildSignatureHeader, verifyStripeSignature } from '../src/services/stripe-webhook.service.js';
+import { buildSignatureHeader, handleStripeEvent, verifyStripeSignature } from '../src/services/stripe-webhook.service.js';
+import { transitionOrder } from '../src/services/orders.service.js';
 
 /**
  * Webhook Stripe — vérifications de sécurité (aucun paiement réel).
@@ -100,6 +101,61 @@ async function postWebhook(
 async function pendingCardPayment(order: { id: string; total: number }, reference = 'cs_test_gawjaay_0001') {
   return prisma.orderPayment.create({
     data: { orderId: order.id, amount: order.total, method: 'CARD', status: 'PENDING', reference },
+  });
+}
+
+/**
+ * Injecte une transition concurrente juste avant l'UPDATE conditionnel du webhook.
+ * L'UPDATE d'origine est ensuite réellement exécuté : il doit donc retourner
+ * `count = 0`, et le code sous test doit relire l'état persisté.
+ */
+async function withClaimInterleaving(
+  competingTransition: (tx: any) => Promise<void>,
+  run: () => Promise<void>,
+): Promise<void> {
+  const originalTransaction = prisma.$transaction;
+  (prisma as any).$transaction = async (callback: any) => {
+    return originalTransaction.call(prisma, async (tx: any) => {
+      const updateMany = tx.orderPayment.updateMany.bind(tx.orderPayment);
+      let injected = false;
+      tx.orderPayment.updateMany = async (args: any) => {
+        if (!injected) {
+          injected = true;
+          await competingTransition(tx);
+        }
+        return updateMany(args);
+      };
+      return callback(tx);
+    });
+  };
+  try {
+    await run();
+  } finally {
+    // Prisma expose cette méthode via son prototype : la restaurer comme
+    // propriété propre avec `mockRestore` masquerait la fonction d'origine.
+    (prisma as any).$transaction = originalTransaction;
+  }
+}
+
+/** Simule les effets d'un autre webhook qui a réellement confirmé le paiement. */
+async function completePaymentConcurrently(
+  tx: any,
+  order: { id: string; organizationId: string; total: number },
+  payment: { id: string; reference: string | null },
+): Promise<void> {
+  await tx.orderPayment.update({
+    where: { id: payment.id },
+    data: { status: 'SUCCESSFUL', amount: order.total, reference: payment.reference },
+  });
+  await transitionOrder(tx, order.organizationId, order.id, 'CONFIRMED', null, 'Paiement Stripe concurrent');
+  await tx.auditLog.create({
+    data: {
+      organizationId: order.organizationId,
+      action: 'payment.stripe_paid',
+      entity: 'order',
+      entityId: order.id,
+      meta: JSON.stringify({ sessionId: payment.reference, concurrent: true }),
+    },
   });
 }
 
@@ -447,6 +503,107 @@ describe('webhook Stripe — rejeu et idempotence', () => {
     const stored = await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } });
     expect(stored.status).toBe('FAILED');
     expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('PENDING');
+  });
+});
+
+describe('webhook Stripe — concurrence de la réclamation', () => {
+  it('ne produit aucun succès si le paiement passe à FAILED avant la réclamation', async () => {
+    const { order } = await createOrder('stripe-race-failed');
+    const payment = await pendingCardPayment(order);
+
+    await withClaimInterleaving(
+      async (tx) => {
+        // Interleaving : une transaction concurrente échoue le paiement avant
+        // que le webhook ne tente sa transition PENDING → SUCCESSFUL.
+        await tx.orderPayment.update({ where: { id: payment.id }, data: { status: 'FAILED' } });
+      },
+      async () => {
+        const outcome = await handleStripeEvent(
+          stripeEvent('checkout.session.completed', stripeSession(order)),
+        );
+        expect(outcome).toEqual({ kind: 'ignored', reason: 'payment_not_successful' });
+      },
+    );
+
+    expect((await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('FAILED');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('PENDING');
+    expect(await prisma.orderEvent.count({ where: { orderId: order.id, toStatus: 'CONFIRMED' } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: 'payment.stripe_paid', entityId: order.id } })).toBe(0);
+  });
+
+  it('traite comme doublon un paiement SUCCESSFUL persisté par une autre transaction', async () => {
+    const { order } = await createOrder('stripe-race-success');
+    const payment = await pendingCardPayment(order);
+
+    await withClaimInterleaving(
+      async (tx) => completePaymentConcurrently(tx, order, payment),
+      async () => {
+        const outcome = await handleStripeEvent(
+          stripeEvent('checkout.session.completed', stripeSession(order)),
+        );
+        expect(outcome).toEqual({ kind: 'paid', orderId: order.id, paymentId: payment.id, duplicate: true });
+      },
+    );
+
+    expect((await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('SUCCESSFUL');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('CONFIRMED');
+    expect(await prisma.orderEvent.count({ where: { orderId: order.id, toStatus: 'CONFIRMED' } })).toBe(1);
+    // L'audit du paiement concurrent est conservé, sans second audit de succès.
+    expect(await prisma.auditLog.count({ where: { action: 'payment.stripe_paid', entityId: order.id } })).toBe(1);
+  });
+
+  it('ne produit aucun faux succès si le paiement disparaît après l’échec de la réclamation', async () => {
+    const { order } = await createOrder('stripe-race-missing');
+    const payment = await pendingCardPayment(order);
+
+    await withClaimInterleaving(
+      async (tx) => {
+        // Interleaving : la ligne est supprimée avant le UPDATE conditionnel.
+        await tx.orderPayment.delete({ where: { id: payment.id } });
+      },
+      async () => {
+        const outcome = await handleStripeEvent(
+          stripeEvent('checkout.session.completed', stripeSession(order)),
+        );
+        expect(outcome).toEqual({ kind: 'ignored', reason: 'payment_not_successful' });
+      },
+    );
+
+    expect(await prisma.orderPayment.findUnique({ where: { id: payment.id } })).toBeNull();
+    expect(await prisma.orderPayment.count({ where: { orderId: order.id, status: 'SUCCESSFUL' } })).toBe(0);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('PENDING');
+    expect(await prisma.orderEvent.count({ where: { orderId: order.id, toStatus: 'CONFIRMED' } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: 'payment.stripe_paid', entityId: order.id } })).toBe(0);
+  });
+
+  it('ne rétrograde pas un paiement déjà SUCCESSFUL par un événement d’échec', async () => {
+    const { order } = await createOrder('stripe-race-no-downgrade');
+    const payment = await pendingCardPayment(order);
+
+    // Le succès est persisté par une transaction concurrente pendant la course.
+    await withClaimInterleaving(
+      async (tx) => completePaymentConcurrently(tx, order, payment),
+      async () => {
+        const outcome = await handleStripeEvent(
+          stripeEvent('checkout.session.completed', stripeSession(order)),
+        );
+        expect(outcome).toMatchObject({ kind: 'paid', duplicate: true });
+      },
+    );
+
+    const failure = await handleStripeEvent(
+      stripeEvent(
+        'checkout.session.async_payment_failed',
+        stripeSession(order, { payment_status: 'unpaid' }),
+        'evt_async_failed',
+      ),
+    );
+    expect(failure).toEqual({ kind: 'failed', reference: 'cs_test_gawjaay_0001' });
+
+    expect((await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('SUCCESSFUL');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('CONFIRMED');
+    expect(await prisma.orderEvent.count({ where: { orderId: order.id, toStatus: 'CONFIRMED' } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { action: 'payment.stripe_paid', entityId: order.id } })).toBe(1);
   });
 });
 

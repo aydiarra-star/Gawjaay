@@ -219,28 +219,42 @@ async function applyPaidSession(session: StripeSessionLike, event: StripeEventLi
     // La commande a pu être annulée entre-temps : on refuse sans écrire de succès.
     if (!current) return { kind: 'ignored', reason: 'order_not_found' } as StripeOutcome;
 
-    if (tracked.status === 'SUCCESSFUL') {
+    // `tracked` a été lu hors transaction : son état peut être obsolète. On
+    // relit donc le paiement avant toute décision ou écriture.
+    const currentPayment = await tx.orderPayment.findUnique({ where: { id: tracked.id } });
+    if (!currentPayment) {
+      return { kind: 'ignored', reason: 'payment_not_found' } as StripeOutcome;
+    }
+    if (currentPayment.status === 'SUCCESSFUL') {
       // Événement rejoué : aucun effet de bord, aucune double confirmation.
-      return { kind: 'paid', orderId: order.id, paymentId: tracked.id, duplicate: true } as StripeOutcome;
+      return { kind: 'paid', orderId: order.id, paymentId: currentPayment.id, duplicate: true } as StripeOutcome;
+    }
+    if (currentPayment.status !== 'PENDING') {
+      // FAILED, CANCELLED ou tout autre état ne peut pas devenir un succès ici.
+      return { kind: 'ignored', reason: 'payment_not_successful' } as StripeOutcome;
     }
 
     // Transition conditionnelle : seul le premier webhook (PENDING → SUCCESSFUL)
-    // écrit ; un webhook concurrent constate le succès sans effet de bord.
+    // écrit. Si une transaction concurrente a changé l'état entre la lecture et
+    // cette mise à jour, on relit le paiement au lieu de présumer un succès.
     const claimed = await tx.orderPayment.updateMany({
-      where: { id: tracked.id, status: 'PENDING' },
+      where: { id: currentPayment.id, status: 'PENDING' },
       data: { status: 'SUCCESSFUL', amount: paidAmount, reference },
     });
     if (claimed.count === 0) {
-      const after = await tx.orderPayment.findUnique({ where: { id: tracked.id } });
-      return {
-        kind: 'paid', orderId: order.id, paymentId: after?.id ?? tracked.id, duplicate: after?.status === 'SUCCESSFUL',
-      } as StripeOutcome;
+      const after = await tx.orderPayment.findUnique({ where: { id: currentPayment.id } });
+      if (!after || after.status !== 'SUCCESSFUL') {
+        return { kind: 'ignored', reason: 'payment_not_successful' } as StripeOutcome;
+      }
+      // Seul un succès effectivement persisté par l'autre transaction est un
+      // doublon idempotent. Un paiement absent ou dans un autre état ne l'est pas.
+      return { kind: 'paid', orderId: order.id, paymentId: after.id, duplicate: true } as StripeOutcome;
     }
 
     if (current.status === 'PENDING') {
       await transitionOrder(tx, current.organizationId, current.id, 'CONFIRMED', null, 'Paiement Stripe confirmé');
     }
-    return { kind: 'paid', orderId: order.id, paymentId: tracked.id, duplicate: false } as StripeOutcome;
+    return { kind: 'paid', orderId: order.id, paymentId: currentPayment.id, duplicate: false } as StripeOutcome;
   });
 
   // Journalisation APRÈS validation de la transaction : une trace n'est écrite
