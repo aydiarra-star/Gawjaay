@@ -754,3 +754,20 @@ Tests non exécutables dans cet environnement (inchangé) : `npm test` standard 
 local (moteurs Prisma non téléchargeables), E2E Playwright locaux (Chromium non
 installable), `migrate deploy` sur base réelle, paiement Stripe de bout en bout
 (aucune clé). Les E2E et la suite standard sont rejoués par la CI.
+
+### Résultats CI du commit `3420091`
+
+| Workflow | Contenu | Résultat |
+| --- | --- | --- |
+| **GawJaay CI** | typecheck, `npm test` (SQLite), build, `verify:bundle`, **E2E desktop + mobile** | ✅ (exécution 52707929450) |
+| **M5 validation** | `db:push`, typecheck, `npm test`, build, E2E + rapports | ✅ (52707929408) |
+| **Commerce validation 2026** | `build:shared`, typecheck API + web, `npm test` | ✅ (52707929464) |
+
+Les 50 nouveaux tests passent aussi en CI (SQLite) : les contrôles Stripe, la
+validation des URL de preuve et les frais de livraison ne dépendent pas du moteur
+de base de données. PR #92 : 21 commits, 44 fichiers, `mergeable_state = clean`
+sur `main` (`4b71297`), **0 commit de retard**, non fusionnée, aucun déploiement.
+
+Remarque de configuration : si `STRIPE_WEBHOOK_SECRET` est absent, le webhook
+échoue volontairement en `400` (fail-closed) : aucun paiement ne peut être
+marqué réussi sans secret partagé.

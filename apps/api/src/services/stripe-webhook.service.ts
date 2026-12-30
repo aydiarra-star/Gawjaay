@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
-import { AppError } from '../lib/errors.js';
 import { audit } from '../lib/audit.js';
 import type { Tx } from '../lib/prisma.js';
 import { prisma } from '../lib/prisma.js';
@@ -288,11 +287,4 @@ export async function processStripeWebhook(input: {
 
   const outcome = await handleStripeEvent(event);
   return { status: 200, body: { received: true, outcome: outcome.kind } };
-}
-
-/** Sécurité de configuration : le webhook exige un secret dédié. */
-export function assertWebhookConfigured(): void {
-  if (!env.STRIPE_WEBHOOK_SECRET) {
-    throw AppError.unavailable('Le webhook Stripe n’est pas configuré.');
-  }
 }
