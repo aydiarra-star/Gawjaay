@@ -121,7 +121,7 @@ export function buildSignatureHeader(
 
 async function flagMismatch(
   reason: string,
-  details: { eventId?: string; sessionId?: string; orderId?: string | null; organizationId?: string | null; expectedAmount?: number; receivedAmount?: number | null; currency?: string | null },
+  details: { eventId?: string; sessionId?: string; orderId?: string | null; organizationId?: string | null; announcedOrganizationId?: string | null; expectedAmount?: number; receivedAmount?: number | null; currency?: string | null },
 ): Promise<StripeOutcome> {
   await audit({
     organizationId: details.organizationId ?? null,
@@ -139,9 +139,16 @@ async function applyPaidSession(session: StripeSessionLike, event: StripeEventLi
   const reference = typeof session.id === 'string' ? session.id : '';
   if (!reference.startsWith('cs_')) return { kind: 'ignored', reason: 'missing_session_id' };
 
-  const orderId = session.metadata?.orderId;
-  if (!orderId) {
-    await audit({ action: 'payment.stripe_unknown_order', entity: 'order', meta: { sessionId: reference, eventId: event.id } });
+  // Identifiant de commande : obligatoire, textuel et non vide. Une valeur
+  // absente, vide ou faite d'espaces ne peut jamais confirmer un paiement.
+  const rawOrderId = session.metadata?.orderId;
+  const orderId = typeof rawOrderId === 'string' ? rawOrderId : '';
+  if (orderId.trim().length === 0) {
+    await audit({
+      action: 'payment.stripe_unknown_order',
+      entity: 'order',
+      meta: { reason: 'missing_order_metadata', sessionId: reference, eventId: event.id },
+    });
     return { kind: 'ignored', reason: 'missing_order_metadata' };
   }
 
@@ -151,11 +158,24 @@ async function applyPaidSession(session: StripeSessionLike, event: StripeEventLi
     return { kind: 'ignored', reason: 'order_not_found' };
   }
 
-  // Identité de la commande : l'organisation annoncée doit être celle de la commande.
-  const announcedOrg = session.metadata?.organizationId;
-  if (announcedOrg && announcedOrg !== order.organizationId) {
+  // Identité de la commande — les DEUX identifiants sont obligatoires.
+  // `metadata.organizationId` doit être présent, non vide et strictement égal à
+  // l'organisation enregistrée de la commande. L'absence d'organisation n'est
+  // jamais tolérée : un webhook sans organisation ne peut pas confirmer un
+  // paiement (aucune écriture avant ces contrôles).
+  const rawAnnouncedOrg = session.metadata?.organizationId;
+  const announcedOrg = typeof rawAnnouncedOrg === 'string' ? rawAnnouncedOrg : '';
+  if (announcedOrg.trim().length === 0) {
+    return flagMismatch('organization_missing', {
+      eventId: event.id, sessionId: reference, orderId: order.id, organizationId: order.organizationId,
+      announcedOrganizationId: null,
+      expectedAmount: order.total, receivedAmount: session.amount_total ?? null, currency: session.currency ?? null,
+    });
+  }
+  if (announcedOrg !== order.organizationId) {
     return flagMismatch('organization_mismatch', {
       eventId: event.id, sessionId: reference, orderId: order.id, organizationId: order.organizationId,
+      announcedOrganizationId: announcedOrg,
       expectedAmount: order.total, receivedAmount: session.amount_total ?? null, currency: session.currency ?? null,
     });
   }
@@ -180,43 +200,47 @@ async function applyPaidSession(session: StripeSessionLike, event: StripeEventLi
     });
   }
 
+  // Session suivie : la référence de la session doit être celle du paiement carte
+  // réellement initié par GawJaay pour cette commande. Un webhook dont la
+  // référence n'est pas enregistrée ne crée ni ne confirme aucun paiement.
+  const tracked = await prisma.orderPayment.findFirst({
+    where: { orderId: order.id, reference, method: 'CARD' },
+  });
+  if (!tracked) {
+    return flagMismatch('session_not_tracked', {
+      eventId: event.id, sessionId: reference, orderId: order.id, organizationId: order.organizationId,
+      announcedOrganizationId: announcedOrg,
+      expectedAmount: order.total, receivedAmount: session.amount_total ?? null, currency,
+    });
+  }
+
   const outcome = await prisma.$transaction(async (tx: Tx): Promise<StripeOutcome> => {
     const current = await tx.order.findUnique({ where: { id: order.id } });
     // La commande a pu être annulée entre-temps : on refuse sans écrire de succès.
     if (!current) return { kind: 'ignored', reason: 'order_not_found' } as StripeOutcome;
 
-    const existing = await tx.orderPayment.findFirst({ where: { orderId: order.id, reference } });
-
-    if (existing?.status === 'SUCCESSFUL') {
+    if (tracked.status === 'SUCCESSFUL') {
       // Événement rejoué : aucun effet de bord, aucune double confirmation.
-      return { kind: 'paid', orderId: order.id, paymentId: existing.id, duplicate: true } as StripeOutcome;
+      return { kind: 'paid', orderId: order.id, paymentId: tracked.id, duplicate: true } as StripeOutcome;
     }
 
-    let paymentId: string;
-    if (existing) {
-      const claimed = await tx.orderPayment.updateMany({
-        where: { id: existing.id, status: 'PENDING' },
-        data: { status: 'SUCCESSFUL', amount: paidAmount, reference },
-      });
-      if (claimed.count === 0) {
-        // Un autre webhook a tranché entre-temps : lecture seule, pas de doublon.
-        const after = await tx.orderPayment.findUnique({ where: { id: existing.id } });
-        return {
-          kind: 'paid', orderId: order.id, paymentId: after?.id ?? existing.id, duplicate: after?.status === 'SUCCESSFUL',
-        } as StripeOutcome;
-      }
-      paymentId = existing.id;
-    } else {
-      const created = await tx.orderPayment.create({
-        data: { orderId: order.id, amount: paidAmount, method: 'CARD', status: 'SUCCESSFUL', reference },
-      });
-      paymentId = created.id;
+    // Transition conditionnelle : seul le premier webhook (PENDING → SUCCESSFUL)
+    // écrit ; un webhook concurrent constate le succès sans effet de bord.
+    const claimed = await tx.orderPayment.updateMany({
+      where: { id: tracked.id, status: 'PENDING' },
+      data: { status: 'SUCCESSFUL', amount: paidAmount, reference },
+    });
+    if (claimed.count === 0) {
+      const after = await tx.orderPayment.findUnique({ where: { id: tracked.id } });
+      return {
+        kind: 'paid', orderId: order.id, paymentId: after?.id ?? tracked.id, duplicate: after?.status === 'SUCCESSFUL',
+      } as StripeOutcome;
     }
 
     if (current.status === 'PENDING') {
       await transitionOrder(tx, current.organizationId, current.id, 'CONFIRMED', null, 'Paiement Stripe confirmé');
     }
-    return { kind: 'paid', orderId: order.id, paymentId, duplicate: false } as StripeOutcome;
+    return { kind: 'paid', orderId: order.id, paymentId: tracked.id, duplicate: false } as StripeOutcome;
   });
 
   // Journalisation APRÈS validation de la transaction : une trace n'est écrite

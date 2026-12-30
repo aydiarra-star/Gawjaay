@@ -103,6 +103,28 @@ async function pendingCardPayment(order: { id: string; total: number }, referenc
   });
 }
 
+/**
+ * Vérifie qu'un webhook refusé n'a laissé AUCUNE trace de succès :
+ * paiement toujours PENDING, aucun paiement SUCCESSFUL, commande non confirmée,
+ * et une trace d'audit `payment.stripe_mismatch` portant la raison attendue.
+ */
+async function expectRefusedWithoutSuccess(orderId: string, paymentId: string, reason: string) {
+  const payment = await prisma.orderPayment.findUniqueOrThrow({ where: { id: paymentId } });
+  expect(payment.status).toBe('PENDING');
+  expect(await prisma.orderPayment.count({ where: { orderId, status: 'SUCCESSFUL' } })).toBe(0);
+
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+  expect(order.status).toBe('PENDING');
+  expect(await prisma.orderEvent.count({ where: { orderId, toStatus: 'CONFIRMED' } })).toBe(0);
+
+  const log = await prisma.auditLog.findFirst({
+    where: { action: 'payment.stripe_mismatch', entityId: orderId },
+    orderBy: { createdAt: 'desc' },
+  });
+  expect(log, 'une trace d’audit doit être écrite').not.toBeNull();
+  expect(String(log?.meta ?? '')).toContain(reason);
+}
+
 describe('signature Stripe', () => {
   const body = Buffer.from('{"type":"ping"}');
   const now = 1_800_000_000_000;
@@ -253,6 +275,132 @@ describe('webhook Stripe — identité de la commande', () => {
     const res = await postWebhook(stripeEvent('checkout.session.completed', stripeSession(order, { payment_status: 'unpaid' })));
     expect(res.body.outcome).toBe('ignored');
     expect((await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('PENDING');
+  });
+});
+
+describe('webhook Stripe — organisation obligatoire (identité stricte)', () => {
+  it('refuse un webhook sans metadata.organizationId', async () => {
+    const { order } = await createOrder('stripe-org-missing');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { orderId: order.id } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.status).toBe(200);
+    expect(res.body.outcome).toBe('mismatch');
+    // Réponse HTTP minimale : aucun identifiant ni détail interne.
+    expect(Object.keys(res.body).sort()).toEqual(['outcome', 'received']);
+
+    await expectRefusedWithoutSuccess(order.id, payment.id, 'organization_missing');
+  });
+
+  it('refuse un webhook dont metadata.organizationId est une chaîne vide', async () => {
+    const { order } = await createOrder('stripe-org-empty');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { orderId: order.id, organizationId: '' } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('mismatch');
+    await expectRefusedWithoutSuccess(order.id, payment.id, 'organization_missing');
+  });
+
+  it('refuse un webhook dont metadata.organizationId ne contient que des espaces', async () => {
+    const { order } = await createOrder('stripe-org-blank');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { orderId: order.id, organizationId: '   ' } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('mismatch');
+    await expectRefusedWithoutSuccess(order.id, payment.id, 'organization_missing');
+  });
+
+  it('refuse un webhook dont metadata.organizationId désigne une autre organisation', async () => {
+    const { order } = await createOrder('stripe-org-wrong');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { orderId: order.id, organizationId: 'org_autre_organisation' } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('mismatch');
+    await expectRefusedWithoutSuccess(order.id, payment.id, 'organization_mismatch');
+  });
+
+  it('refuse un webhook qui utilise l’organisation d’une AUTRE commande', async () => {
+    const first = await createOrder('stripe-org-cross-a');
+    const second = await createOrder('stripe-org-cross-b');
+    const payment = await pendingCardPayment(first.order);
+    // Métadonnées cohérentes entre elles… mais pas avec la commande visée.
+    const session = stripeSession(first.order, {
+      metadata: { orderId: first.order.id, organizationId: second.order.organizationId },
+    });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('mismatch');
+    await expectRefusedWithoutSuccess(first.order.id, payment.id, 'organization_mismatch');
+    // Aucune commande de l'autre organisation n'a été touchée.
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: second.order.id } })).status).toBe('PENDING');
+    expect(await prisma.orderPayment.count({ where: { orderId: second.order.id, status: 'SUCCESSFUL' } })).toBe(0);
+  });
+
+  it('accepte uniquement une organisation strictement identique', async () => {
+    const { order } = await createOrder('stripe-org-exact');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { orderId: order.id, organizationId: order.organizationId } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('paid');
+
+    const stored = await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } });
+    expect(stored.status).toBe('SUCCESSFUL');
+    expect(stored.amount).toBe(order.total);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('CONFIRMED');
+    expect(await prisma.auditLog.count({ where: { action: 'payment.stripe_mismatch', entityId: order.id } })).toBe(0);
+  });
+});
+
+describe('webhook Stripe — identifiants et session stricts', () => {
+  it('ne confirme rien sans metadata.orderId', async () => {
+    const { order } = await createOrder('stripe-no-order-id');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { organizationId: order.organizationId } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('ignored');
+    expect((await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('PENDING');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('PENDING');
+    expect(await prisma.orderPayment.count({ where: { orderId: order.id, status: 'SUCCESSFUL' } })).toBe(0);
+  });
+
+  it('ne confirme rien avec un metadata.orderId vide', async () => {
+    const { order } = await createOrder('stripe-empty-order-id');
+    const payment = await pendingCardPayment(order);
+    const session = stripeSession(order, { metadata: { orderId: '', organizationId: order.organizationId } });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('ignored');
+    expect((await prisma.orderPayment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('PENDING');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('PENDING');
+  });
+
+  it('refuse une session dont la référence n’est pas celle suivie dans OrderPayment', async () => {
+    const { order } = await createOrder('stripe-untracked-session');
+    const payment = await pendingCardPayment(order, 'cs_test_suivie');
+    // Même commande, montant et organisation corrects, mais autre session Stripe.
+    const session = stripeSession(order, { id: 'cs_test_non_suivie' });
+
+    const res = await postWebhook(stripeEvent('checkout.session.completed', session));
+    expect(res.body.outcome).toBe('mismatch');
+    await expectRefusedWithoutSuccess(order.id, payment.id, 'session_not_tracked');
+    // Aucun paiement inventé pour l'autre session.
+    expect(await prisma.orderPayment.count({ where: { orderId: order.id } })).toBe(1);
+  });
+
+  it('refuse une commande sans aucun paiement carte suivi', async () => {
+    const { order } = await createOrder('stripe-no-payment-row');
+    const res = await postWebhook(stripeEvent('checkout.session.completed', stripeSession(order)));
+    expect(res.body.outcome).toBe('mismatch');
+    expect(await prisma.orderPayment.count({ where: { orderId: order.id } })).toBe(0);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('PENDING');
+    const log = await prisma.auditLog.findFirst({ where: { action: 'payment.stripe_mismatch', entityId: order.id } });
+    expect(String(log?.meta ?? '')).toContain('session_not_tracked');
   });
 });
 

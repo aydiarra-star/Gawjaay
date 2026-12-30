@@ -771,3 +771,68 @@ sur `main` (`4b71297`), **0 commit de retard**, non fusionnée, aucun déploieme
 Remarque de configuration : si `STRIPE_WEBHOOK_SECRET` est absent, le webhook
 échoue volontairement en `400` (fail-closed) : aucun paiement ne peut être
 marqué réussi sans secret partagé.
+
+---
+
+# Phase 3.1 — durcissement du contrôle d'identité Stripe
+
+## Défaut corrigé
+
+Le contrôle d'organisation était **conditionnel** :
+
+```ts
+if (announcedOrg && announcedOrg !== order.organizationId) { … }
+```
+
+Un webhook **sans `metadata.organizationId`** (ou avec une valeur vide) passait donc
+le contrôle d'identité et pouvait confirmer un paiement. Comportement interdit.
+
+## Contrôle d'identité — avant / après
+
+| Cas | Avant | Après |
+| --- | --- | --- |
+| `metadata.orderId` absent | refusé (`ignored`, audit `payment.stripe_unknown_order`) | refusé — valeur non textuelle, vide ou faite d'espaces également refusée |
+| `metadata.orderId` vide | refusé | refusé (audit avec `reason: missing_order_metadata`) |
+| `metadata.organizationId` absent | **accepté** (défaut) | refusé — `mismatch` / audit `payment.stripe_mismatch`, `reason: organization_missing` |
+| `metadata.organizationId` vide ou espaces | **accepté** | refusé — `organization_missing` |
+| `metadata.organizationId` d'une autre organisation | refusé (`organization_mismatch`) | refusé — `organization_mismatch` + `announcedOrganizationId` dans l'audit |
+| `metadata.organizationId` strictement identique | accepté | accepté — poursuit devise → montant → session suivie |
+| Référence `cs_…` non enregistrée dans `OrderPayment` | **un paiement était créé** | refusé — `session_not_tracked`, aucun paiement créé ni confirmé |
+
+Aucune écriture n'a lieu avant ces contrôles. En cas d'échec : aucun paiement
+`SUCCESSFUL`, aucune confirmation de commande, le paiement préexistant reste
+`PENDING`, et une trace `payment.stripe_mismatch` est journalisée avec la raison.
+La réponse HTTP ne contient que `{ received, outcome }` — ni identifiant, ni motif.
+
+Durcissement complémentaire : la session Stripe doit correspondre à une ligne
+`OrderPayment` réellement créée pour la commande (`reference = cs_…`, `method =
+CARD`). Un webhook dont la session n'est pas suivie ne peut plus créer de paiement.
+
+## Tests (`apps/api/test/stripe-webhook.test.ts` — 32 cas, +10)
+
+Nouveaux cas : `organizationId` absent, chaîne vide, espaces seuls, autre
+organisation, organisation d'une **autre commande**, organisation strictement
+identique (succès + absence d'audit de refus) ; `orderId` absent et vide ; session
+non suivie ; commande sans aucun paiement carte suivi. Chaque refus vérifie
+explicitement : aucun paiement `SUCCESSFUL`, aucune confirmation, paiement
+préexistant toujours `PENDING`, trace d'audit `payment.stripe_mismatch` avec la
+raison attendue.
+
+## Résultats de validation
+
+| Contrôle | Résultat |
+| --- | --- |
+| `test/stripe-webhook.test.ts` (PostgreSQL isolé) | **32/32** |
+| Suite API complète (PostgreSQL isolé, 25 fichiers) | **306/307** — unique échec : `merchant.test.ts:196`, artefact `$disconnect` + adaptateur driver du harnais (passe en CI, test inchangé) |
+| `npm run typecheck` (3 workspaces) | ✅ |
+| `npm run build` + `verify:bundle` | ✅ |
+
+Aucun test supprimé ni affaibli ; aucun secret ni configuration de paiement modifié.
+
+## Risque résiduel connu
+
+Si l'écriture de la ligne `OrderPayment` échouait après la création de la session
+Stripe (fenêtre de quelques millisecondes), le webhook serait désormais refusé
+(`session_not_tracked`) et la commande resterait `PENDING` jusqu'à rapprochement
+manuel. C'est le prix assumé du durcissement : aucun paiement ne peut plus être
+inventé côté serveur.
