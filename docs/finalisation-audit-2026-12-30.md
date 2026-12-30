@@ -540,7 +540,7 @@ l'ordre d'exécution), jamais en CI.
 
 **Conséquence assumée : 227/228 n'est pas une validation complète.** La
 validation complète repose sur la CI standard (SQLite + moteur Prisma + E2E
-Playwright desktop/mobile), dont les résultats sont reportés ci-dessous.
+Playwright desktop/mobile) : résultats réels en §7.
 
 ## 4. Tests non exécutés dans cet environnement (et pourquoi)
 
@@ -580,7 +580,51 @@ exécute `npm run test:e2e` sur les projets `desktop` et `mobile`.
 - Branche de travail : `arena/fbeab0d8-gawjaay` (aucune autre branche touchée).
 - `main` : **intacte**, aucun commit, aucun merge, aucun push.
 - PR #92 : ouverte, base `main`, non fusionnée, aucun déploiement déclenché.
-- Commits de cette phase :
+- Commits de cette phase (du plus ancien au plus récent) :
   - `216ad6f` — `fix(core): fiabiliser Offres Flash, stock, recherche et prix caisse/marketplace`
   - `654dcc9` — `feat(web): alléger l'accueil marketplace et l'en-tête mobile`
+  - `c031a14` — `docs(audit): consigner les correctifs et la refonte visuelle de la phase 2`
+  - `11ada41` — `test(concurrency): vérifier l'invariante de course, pas l'ordre d'arrivée`
+  - `48d346e` — `test(e2e): vérifier l'accès au panier et l'identité, pas l'emplacement des widgets`
+  - `7c1cd8b` — `test(e2e): ouvrir le panneau de filtres de façon stable + annotations GitHub`
   - ce document (commit de documentation).
+
+## 7. Validation CI — résultats réels (critère de référence)
+
+Les trois workflows du dépôt s'exécutent sur chaque commit poussé. Résultats du
+dernier commit de code (`7c1cd8b`), sur la branche
+`arena/fbeab0d8-gawjaay` :
+
+| Workflow | Contenu | Résultat |
+| --- | --- | --- |
+| **GawJaay CI** | installation verrouillée, génération Prisma, `npm run typecheck`, `npm test` (SQLite), `npm run build`, `verify:bundle`, base SQLite isolée, **E2E Playwright desktop + mobile** | ✅ succès (exécution 52694973921) |
+| **Commerce validation 2026** | `build:shared`, typecheck API + web, `npm test` (SQLite) | ✅ succès (52694973924) |
+| **M5 validation** | `db:push`, typecheck, `npm test`, build, `verify:bundle`, **E2E desktop/mobile** + rapports de diagnostic | ✅ succès (52694973886) |
+
+Points importants :
+
+- Les **228 tests API passent en CI** (moteur Prisma standard, SQLite) : l'échec
+  de reconnexion décrit en §3 n'est propre qu'au harnais PGlite local.
+- Les **E2E passent sur desktop et mobile**, y compris les deux specs réécrites
+  pour le nouveau contrat visuel et l'ouverture explicite du panneau de filtres.
+- `main` n'a reçu aucun commit et la PR n'a été ni fusionnée ni déployée.
+
+### Ce que la CI a réellement rattrapé (traçabilité)
+
+Trois défauts ont été trouvés par la CI, corrigés, puis re-validés — la suite
+locale ne pouvait pas les voir :
+
+1. `test/concurrency.test.ts` imposait que la **caisse** gagne la course
+   POS/commande. Sur SQLite l'ordre d'arrivée donne parfois la victoire à la
+   confirmation de commande (200) : le test exige désormais l'invariante
+   « exactement une réussite, exactement un conflit » (`11ada41`).
+2. `ui-ux-m4.spec.ts` exigeait le lien **Panier dans l'en-tête**. Il vit
+   désormais dans la barre inférieure en mobile : le test suit le lien réellement
+   visible et vérifie l'arrivée sur `/cart` (`48d346e`).
+3. `e2e/utils/filters.ts` ré-interrogeait le bouton « Filtres » après le clic,
+   alors que son libellé devient « Masquer » : l'assertion ne résolvait plus rien
+   en mobile. Le helper vérifie maintenant la visibilité du panneau
+   (`7c1cd8b`), et le rapporteur `github` produit des annotations lisibles.
+
+Aucun test n'a été supprimé, affaibli ou remplacé par une version moins
+exigeante : les assertions déplacées vérifient des parcours réels.
