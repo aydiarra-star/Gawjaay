@@ -639,3 +639,118 @@ locale ne pouvait pas les voir :
 
 Aucun test n'a été supprimé, affaibli ou remplacé par une version moins
 exigeante : les assertions déplacées vérifient des parcours réels.
+
+---
+
+# Phase 3 — audit final avant fusion
+
+Objectif : PR techniquement sûre, cohérente et prête pour la revue humaine.
+Aucune fusion, aucun déploiement. Les correctifs des phases 1 et 2 sont conservés
+intacts ; seuls des fichiers nouveaux ou liés au paiement/livraison changent.
+
+## 1. Webhook Stripe (priorité absolue)
+
+### Ce qui a été audité, point par point
+
+| Vérification exigée | État avant | État après |
+| --- | --- | --- |
+| Signature Stripe | HMAC recalculé, mais comparé en hexadécimal à un digest brut : **tous les webhooks étaient refusés** (400). Une seule signature `v1` prise en compte | Comparaison correcte à temps constant, plusieurs `v1` acceptées (rotation de secret), fenêtre d'horodatage 300 s (rejeu refusé) |
+| Montant réellement payé | Ignoré (`order.total` écrit sans contrôle) | `amount_total` entier **strictement égal** au total recalculé serveur, sinon aucun succès |
+| Montant attendu | Non comparé | Comparé (total serveur, jamais une valeur cliente) |
+| Devise | Non vérifiée | `xof` exigé (devise facturée, sans décimale) |
+| Identifiant de session | Non contrôlé | `cs_…` obligatoire ; la ligne de paiement est retrouvée par cette référence |
+| Identité de la commande | `metadata.orderId` seul | `orderId` existant **et** `metadata.organizationId` cohérent avec l'organisation de la commande |
+| Webhooks répétés | Mise à jour non conditionnelle, risque de double confirmation | Transitions conditionnelles `WHERE status = 'PENDING'`, journal de succès écrit une seule fois, succès jamais rétrogradé |
+| Montant/Devise incohérents | Paiement marqué `SUCCESSFUL` | Aucun succès : audit `payment.stripe_mismatch`, paiement laissé `PENDING`, réponse 200 (pas de rejeu infini), rapprochement humain |
+
+Un écart n'écrit **aucun** paiement réussi. Le journal de succès
+(`payment.stripe_paid`) est écrit après validation de la transaction.
+
+### Tests (`apps/api/test/stripe-webhook.test.ts` — 22 cas, aucun paiement réel)
+
+Événements construits et signés en local avec un secret de test
+(`STRIPE_WEBHOOK_SECRET` de `vitest.config.ts`) : aucun appel réseau, aucune carte.
+Couverts : signature absente/malformée/autre secret/corps modifié/rejouée hors
+fenêtre/rotation de secret, montant inférieur, supérieur, absent, non entier,
+devise `eur`, commande inconnue, organisation incohérente, absence de metadata,
+`payment_status` non payé, événement répété (un seul paiement, une seule
+confirmation), non-rétrogradation après échec, échec idempotent, corps vide.
+
+## 2. Frais de livraison (`deliveryFee`)
+
+### Règles existantes identifiées
+
+- `Order.deliveryFee` était fixé à la création de la commande à partir du corps de
+  la requête de l'acheteur (`POST /me/orders`).
+- `Delivery.fee` existe côté marchand (PATCH `/deliveries/:id`), indépendant de la
+  commande.
+- **Aucun tarif dans `Store`** (ni par région, ni seuil de gratuité).
+- L'interface web n'envoie jamais `deliveryFee` : en pratique, toutes les
+  commandes réelles ont des frais à 0.
+
+### Solution serveur retenue (sans inventer de tarif)
+
+1. `createOrder` **ignore** toute valeur cliente : `deliveryFee = 0`, total =
+   sous-total recalculé serveur (prix réels, Offres Flash incluses).
+2. La route publique **refuse** explicitement une valeur non nulle (400,
+   message « Les frais de livraison sont fixés par la boutique, pas par
+   l'acheteur. ») au lieu de la corriger en silence : l'acheteur ne peut pas
+   modifier le prix, et un client mal configuré le voit immédiatement.
+3. Aucun changement de comportement pour les commandes réelles (0 auparavant).
+
+### Décisions commerciales à valider (non prises ici)
+
+| Option | Mise en œuvre | Effet | Points à trancher |
+| --- | --- | --- | --- |
+| A. Tarif fixe par boutique | `Store.deliveryFee Int @default(0)` + champ dans les réglages boutique ; `createOrder` lit `store.deliveryFee` | Simple, prévisible | Gratuité ? Plafond ? Boutiques multi-zones ? |
+| B. Grille par région | Table `DeliveryRate(storeId, region, fee)` | Réaliste au Sénégal | Maintenance, couverture des régions |
+| C. Frais fixés par le marchand après commande | `Delivery.fee` + ajustement `Order.deliveryFee`/`total` avant paiement | Souple (livraison négociée) | Réajustement du total après création de session Stripe, accord acheteur |
+
+Recommandation technique : **A** pour le pilote (colonne additive, défaut 0, aucun
+impact sur l'existant), puis **B** si la demande le justifie.
+
+## 3. URL de preuve de livraison (`proofUrl`)
+
+`z.string().url()` acceptait `javascript:`, `data:`, `file:` et toute adresse
+interne. La validation `lib/safe-url.ts` impose désormais : HTTPS, aucun
+identifiant dans l'URL, hôte public (IP littérales refusées), noms réservés
+refusés (`localhost`, `*.local`, `*.internal`, `*.lan`, `*.home`, `*.corp`…),
+caractères de contrôle refusés, longueur ≤ 500.
+
+Tests (`test/delivery-proof-url.test.ts`, 21 cas) : 4 URL acceptées et 20 refusées
+(schémas dangereux, loopback, privées, métadonnées cloud, IPv6, identifiants,
+injection d'en-tête, URL démesurée) + 7 cas côté API (stockage accepté / refusé
+sans écriture).
+
+## 4. Cohérence Git
+
+- Le dépôt local avait été restauré depuis un instantané antérieur aux commits :
+  la branche pointait sur `7a1b2c0` avec un arbre partiel. Recovery **sans perte** :
+  sauvegarde dans un `stash`, vérification que toutes ses modifications existaient
+  déjà dans `origin/arena/fbeab0d8-gawjaay`, puis avance en *fast-forward* sur le
+  commit poussé (`271cd2c`). Le stash est conservé.
+- Le dépôt était **shallow** (`4b71297` comme frontière), ce qui faisait apparaître
+  `main` comme une histoire non liée : `git fetch --unshallow` a rétabli l'historique.
+- Commit manquant identifié : **`4b71297`** — `fix(api): éviter les sondes
+  PostgreSQL concurrentes après timeout (#91)`, fusionné dans `main` pendant la
+  session (hors de mon intervention). Fichiers concernés : `src/lib/db-status.ts`,
+  `src/lib/single-flight-probe.ts`, son test — **aucun recouvrement** avec cette PR.
+- Mise à jour compatible : **merge** de `origin/main` dans la branche (commit
+  `7f5a8f6`). Pas de rebase, pas de force-push, aucune réécriture d'historique,
+  `main` non modifiée. La branche est désormais à **0 commit de retard**.
+
+## 5. Validation de la phase 3
+
+| Contrôle | Résultat |
+| --- | --- |
+| `npm run typecheck` (3 workspaces) | ✅ |
+| `npm run build` + `verify:bundle` | ✅ |
+| Suite API complète sur PostgreSQL réel isolé (PGlite, 25 fichiers) | **296/297** |
+| Échec restant | `merchant.test.ts:196` — `$disconnect()` puis réutilisation du singleton : artefact de l'adaptateur driver du harnais, passe en CI (test non modifié, déjà documenté en phase 2) |
+| Nouveaux tests de cette phase | 50 (22 Stripe + 21 preuve de livraison + 7 frais de livraison) |
+| Migrations | aucune nouvelle : 8 migrations appliquées par le harnais |
+
+Tests non exécutables dans cet environnement (inchangé) : `npm test` standard en
+local (moteurs Prisma non téléchargeables), E2E Playwright locaux (Chromium non
+installable), `migrate deploy` sur base réelle, paiement Stripe de bout en bout
+(aucune clé). Les E2E et la suite standard sont rejoués par la CI.
