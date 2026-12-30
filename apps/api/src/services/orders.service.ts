@@ -12,7 +12,7 @@ export interface CreateOrderInput {
   deliveryAddress?: string;
   deliveryRegion?: string;
   note?: string;
-  deliveryFee?: number;
+  // Aucun frais de livraison fourni par le client : voir plus bas.
   items: Array<{ variantId: string; quantity: number }>;
   /**
    * Clé d'idempotence fournie par l'acheteur. Si une commande existe déjà pour
@@ -93,7 +93,11 @@ export async function createOrder(tx: Tx, input: CreateOrderInput) {
     lines.push({ variantId: variant.id, name: variant.name, quantity, unitPrice, lineTotal, flashOfferId: resolved.flash?.id ?? null });
   }
 
-  const deliveryFee = Math.max(0, Math.round(input.deliveryFee ?? 0));
+  // Frais de livraison : jamais une valeur cliente. Aucun tarif n'est encore
+  // paramétré par boutique, donc le montant facturé est 0 et le sous-total
+  // (calculé serveur) est le total. Un tarif par boutique devra être ajouté au
+  // modèle avant toute facturation de livraison (voir docs/finalisation-audit).
+  const deliveryFee = 0;
   const total = subtotal + deliveryFee;
 
   // Rattache le profil client de l'organisation si l'utilisateur en ligne existe.
