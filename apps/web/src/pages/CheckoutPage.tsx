@@ -54,7 +54,6 @@ export function CheckoutPage() {
         storeId: cart.storeId,
         customerName: name.trim(),
         customerPhone: phone.trim(),
-        region: region || undefined,
         deliveryAddress: address.trim() || undefined,
         deliveryRegion: region || undefined,
         note: note.trim() || undefined,
@@ -140,7 +139,16 @@ export function CheckoutPage() {
             </div>
             <div className="field">
               <label htmlFor="c-phone">Téléphone</label>
-              <input id="c-phone" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+221…" />
+              <input
+                id="c-phone"
+                required
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+221…"
+              />
             </div>
           </div>
           <div className="field">
