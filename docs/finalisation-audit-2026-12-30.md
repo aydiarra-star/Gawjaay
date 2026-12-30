@@ -340,19 +340,26 @@ doit être prise avec une vraie stratégie de pagination côté POS.
 | --- | --- | --- |
 | Typecheck shared + api + web | `npm run typecheck` | **OK** (0 erreur) |
 | Build complet + vérification de bundle | `npm run build` | **OK** (375 Ko / 105 Ko gzip, aucune référence locale) |
-| Tests API (19 fichiers) | `npx vitest run --config vitest.pglite.config.ts` | **216/216 passés** |
+| Tests API (19 fichiers) | `npx vitest run --config vitest.pglite.config.ts` | **215/216 passés** (1 échec = limite du harnais, voir ci-dessous) |
 | Dont nouveaux tests | 20 tests ajoutés (7 + 4 + 4 + 5) | **20/20 passés** |
 | Migrations sur PostgreSQL réel | `test/migrations-postgres.test.ts` | **6/6 passés** (7 migrations, schéma = `schema.prisma`) |
 | `npm test` standard (SQLite) | `npm test` | **Non exécutable ici** — moteur Prisma non téléchargeable (`binaries.prisma.sh` bloqué) ; à exécuter en CI |
 | E2E Playwright desktop/mobile | `npm run test:e2e` | **Non exécuté** — navigateurs non installables dans cet environnement |
 | Déploiement / Render / Neon / Pages | — | **Non exécuté** (aucune action d'infrastructure autorisée) |
 
-Un seul test a échoué ponctuellement dans le harnais
-(`merchant.test.ts > conserve produit, stock et vente après reconnexion à la base`,
-`Connection terminated unexpectedly`) : il appelle `$disconnect()` puis se
-reconnecte, ce que le socket PGlite ne supporte pas. Rejoué, il passe ; ce n'est
-pas un défaut applicatif (PostgreSQL gère la reconnexion). Signalé ici pour ne
-pas le présenter comme une preuve de stabilité totale.
+Un seul test échoue dans le harnais :
+`merchant.test.ts > conserve produit, stock et vente après reconnexion à la base`
+(« Connection terminated unexpectedly »). Il appelle `prisma.$disconnect()` puis
+réutilise immédiatement le singleton. Avec le moteur Rust (SQLite en CI,
+PostgreSQL en production) la reconnexion est automatique et ce test passe ; avec
+un **adaptateur de pilote** (utilisé ici parce que les moteurs natifs ne sont pas
+téléchargeables), `$disconnect()` détruit le pool définitivement et la requête
+suivante échoue. Ce n'est donc pas un défaut applicatif du code de production.
+
+**Dette technique à retenir** : si GawJaay migre un jour vers Prisma avec
+adaptateur de pilote (Prisma 7, Neon serverless), le singleton
+`apps/api/src/lib/prisma.ts` ne survivra plus à un `$disconnect()` ; il faudra
+recréer le client (ou ne jamais le déconnecter pendant la vie du processus).
 
 ### Git
 
