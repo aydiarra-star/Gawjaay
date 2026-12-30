@@ -174,14 +174,30 @@ export async function refresh(oldToken: string) {
     throw AppError.unauthorized('Refresh token invalide ou expiré');
   }
   const stored = await prisma.refreshToken.findUnique({ where: { tokenHash: sha256(oldToken) } });
-  if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+  if (!stored || stored.userId !== payload.sub || stored.revokedAt || stored.expiresAt <= new Date()) {
     throw AppError.unauthorized('Session expirée, reconnectez-vous');
   }
   const user = await prisma.user.findUnique({ where: { id: payload.sub } });
   if (!user || !user.isActive) throw AppError.unauthorized('Compte indisponible');
 
-  await prisma.refreshToken.update({ where: { id: stored.id }, data: { revokedAt: new Date() } });
-  return issueTokens(user.id, user.email, user.platformAdmin);
+  // Consommation atomique : une seule requête concurrente peut révoquer
+  // ce jeton et obtenir le droit d'émettre la session suivante.
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.refreshToken.updateMany({
+      where: { id: stored.id, userId: user.id, revokedAt: null, expiresAt: { gt: now } },
+      data: { revokedAt: now },
+    });
+    if (claimed.count !== 1) {
+      throw AppError.unauthorized('Session expirée, reconnectez-vous');
+    }
+
+    const accessToken = signAccessToken({ sub: user.id, email: user.email, platformAdmin: user.platformAdmin });
+    const refreshToken = signRefreshToken({ sub: user.id, jti: randomId() });
+    const expiresAt = new Date(now.getTime() + parseDurationMs(env.JWT_REFRESH_EXPIRES));
+    await tx.refreshToken.create({ data: { userId: user.id, tokenHash: sha256(refreshToken), expiresAt } });
+    return { accessToken, refreshToken };
+  });
 }
 
 export async function logout(refreshToken: string) {
@@ -293,11 +309,24 @@ export async function resetPassword(token: string, newPassword: string) {
     throw AppError.badRequest('Lien de réinitialisation invalide ou expiré');
   }
   const passwordHash = await hashPassword(newPassword);
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: record.userId }, data: { passwordHash } }),
-    prisma.passwordReset.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-    prisma.refreshToken.updateMany({ where: { userId: record.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
-  ]);
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    // Le lien n'est marqué consommé que si son état est encore valide au
+    // moment de l'écriture. Deux demandes simultanées ne peuvent réussir.
+    const claimed = await tx.passwordReset.updateMany({
+      where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (claimed.count !== 1) {
+      throw AppError.badRequest('Lien de réinitialisation invalide ou expiré');
+    }
+
+    await tx.user.update({ where: { id: record.userId }, data: { passwordHash } });
+    await tx.refreshToken.updateMany({
+      where: { userId: record.userId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+  });
   await audit({ userId: record.userId, action: 'auth.reset_password', entity: 'user', entityId: record.userId });
 }
 
