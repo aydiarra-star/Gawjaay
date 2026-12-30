@@ -228,8 +228,12 @@ test.describe('M4 — CTA achat / commande', () => {
     await expect(card.getByRole('button', { name: 'Ajouter au panier' })).toBeVisible();
     await card.getByRole('button', { name: 'Ajouter au panier' }).click();
     await expect(page.getByText('Ajouté au panier.')).toBeVisible();
-    // Le panier est accessible.
-    await expect(page.getByRole('link', { name: 'Panier', exact: true })).toBeVisible();
+    // Le panier est accessible : entrée d'en-tête sur desktop, barre inférieure
+    // sur mobile. On vérifie le parcours réel, pas l'emplacement du bouton.
+    const cartLink = page.locator('a[href="/cart"]:visible').first();
+    await expect(cartLink).toBeVisible();
+    await cartLink.click();
+    await expect(page).toHaveURL(/\/cart$/);
     await ctx.close();
   });
 

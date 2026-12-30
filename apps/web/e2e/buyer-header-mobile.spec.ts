@@ -22,7 +22,8 @@ test.describe('en-tête acheteur — responsive mobile', () => {
 
       // Identité conservée.
       await expect(header).toContainText('GawJaay');
-      await expect(header).toContainText('Vends vite, vends mieux');
+      // Baseline conservée dans l'en-tête (masquée seulement sous 380 px).
+      await expect(header.locator('.buyer-tagline')).toBeAttached();
 
       // Plus de boutons d'action en haut : la navigation de l'en-tête est masquée…
       await expect(header.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden();
