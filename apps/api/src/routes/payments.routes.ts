@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
 import { z } from 'zod';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, isManualSettlementMethod, type PaymentMethod } from '@gawjaay/shared';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -7,7 +6,7 @@ import { AppError } from '../lib/errors.js';
 import { env } from '../config/env.js';
 import { authenticate } from '../middleware/auth.js';
 import { prisma } from '../lib/prisma.js';
-import { transitionOrder } from '../services/orders.service.js';
+import { processStripeWebhook } from '../services/stripe-webhook.service.js';
 
 const router = Router();
 const stripeReady = () => env.PAYMENTS_MODE === 'stripe' && Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
@@ -103,65 +102,13 @@ router.post('/stripe/checkout', authenticate, asyncHandler(async (req, res) => {
   res.status(201).json({ checkoutUrl: session.url, sessionId: session.id });
 }));
 
-function verifyStripeSignature(rawBody: Buffer, signature: string): boolean {
-  if (!env.STRIPE_WEBHOOK_SECRET) return false;
-  const parts = Object.fromEntries(signature.split(',').map((part) => {
-    const [key, value] = part.split('=');
-    return [key, value];
-  }));
-  if (!parts.t || !parts.v1) return false;
-  const timestamp = Number(parts.t);
-  if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
-  const expected = crypto.createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${parts.t}.${rawBody.toString('utf8')}`).digest('hex');
-  const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(parts.v1, 'utf8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
+/** Webhook Stripe : signature vérifiée, montant/devise/identité contrôlés (voir service). */
 export async function stripeWebhookHandler(req: import('express').Request, res: import('express').Response) {
-  const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
-  const signature = req.header('stripe-signature');
-  if (!signature || !verifyStripeSignature(rawBody, signature)) {
-    res.status(400).json({ error: { code: 'INVALID_STRIPE_SIGNATURE', message: 'Signature Stripe invalide.' } });
-    return;
-  }
-
-  let event: any;
-  try {
-    event = JSON.parse(rawBody.toString('utf8'));
-  } catch {
-    res.status(400).json({ error: { code: 'INVALID_STRIPE_EVENT', message: 'Événement Stripe invalide.' } });
-    return;
-  }
-
-  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-    const session = event.data?.object;
-    const orderId = session?.metadata?.orderId;
-    if (orderId && session?.payment_status === 'paid') {
-      await prisma.$transaction(async (tx) => {
-        const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
-        if (!order) return;
-        const payment = await tx.orderPayment.findFirst({ where: { orderId, reference: session.id } });
-        if (payment) {
-          await tx.orderPayment.update({ where: { id: payment.id }, data: { status: 'SUCCESSFUL', reference: session.id } });
-        } else {
-          await tx.orderPayment.create({ data: { orderId, amount: order.total, method: 'CARD', status: 'SUCCESSFUL', reference: session.id } });
-        }
-        if (order.status === 'PENDING') {
-          await transitionOrder(tx, order.organizationId, order.id, 'CONFIRMED', null, 'Paiement Stripe confirmé');
-        }
-      });
-    }
-  }
-
-  if (event.type === 'checkout.session.expired' || event.type === 'checkout.session.async_payment_failed') {
-    const session = event.data?.object;
-    if (session?.id) {
-      await prisma.orderPayment.updateMany({ where: { reference: session.id, method: 'CARD', status: 'PENDING' }, data: { status: 'FAILED' } });
-    }
-  }
-
-  res.json({ received: true });
+  const result = await processStripeWebhook({
+    rawBody: Buffer.isBuffer(req.body) ? req.body : Buffer.from(''),
+    signature: req.header('stripe-signature'),
+  });
+  res.status(result.status).json(result.body);
 }
 
 router.post('/charge', asyncHandler(async () => {
