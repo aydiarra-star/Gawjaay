@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { PACKAGING_TYPES, buildProductSearchText, resolveUnitPrice } from '@gawjaay/shared';
+import { PACKAGING_TYPES, buildProductSearchText, normalizeSearchTerm, resolveUnitPrice } from '@gawjaay/shared';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
@@ -79,14 +79,31 @@ router.get('/', requirePermission('products:read'), asyncHandler(async (req, res
   if (!req.auth) throw AppError.unauthorized();
   const page = Math.max(1, Number(req.query.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
-  const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+  const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  // Terme normalisé (minuscules, sans accents) : la recherche se comporte de
+  // façon identique en SQLite (dev/test) et en PostgreSQL (production), où
+  // `contains` est SENSIBLE à la casse. `Product.searchName` est écrit avec la
+  // même fonction de normalisation (voir packages/shared/src/discovery.ts).
+  const search = normalizeSearchTerm(rawSearch);
   const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
 
   const where = {
     organizationId: req.auth.organizationId,
     isActive: true,
     ...(categoryId ? { categoryId } : {}),
-    ...(search ? { OR: [{ name: { contains: search } }, { sku: { contains: search } }] } : {}),
+    ...(search
+      ? {
+          OR: [
+            { searchName: { contains: search } },
+            // Repli pour les produits antérieurs au backfill de `searchName`.
+            { AND: [{ searchName: null }, { name: { contains: rawSearch } }] },
+            // SKU : générés en majuscules, on teste les deux formes pour rester
+            // insensible à la casse quel que soit le moteur.
+            { sku: { contains: rawSearch } },
+            { sku: { contains: rawSearch.toUpperCase() } },
+          ],
+        }
+      : {}),
   };
 
   const [items, total] = await Promise.all([
