@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSingleFlightProbe } from './single-flight-probe.js';
+import { createSingleFlightProbe, DEFAULT_PROBE_TIMEOUT_MS } from './single-flight-probe.js';
 import { prisma } from './prisma.js';
 
 /**
@@ -59,17 +59,19 @@ function logProbeFailure(error: unknown): void {
 const databaseConnectionProbe = createSingleFlightProbe(
   () => prisma.$queryRaw`SELECT 1`,
   {
-    timeoutMs: 2000,
+    // Le réveil du compute Neon peut dépasser 2 s ; cette sonde est manuelle
+    // et détaillée (Render utilise /health/live sans SQL).
+    timeoutMs: DEFAULT_PROBE_TIMEOUT_MS,
     onError: logProbeFailure,
     onTimeout: () => console.warn(JSON.stringify({
       event: 'database_health_probe_timeout',
-      timeoutMs: 2000,
+      timeoutMs: DEFAULT_PROBE_TIMEOUT_MS,
     })),
   },
 );
 
 /**
- * Test réel de la base, borné à deux secondes et partagé entre les sondes
+ * Test réel de la base, borné à dix secondes et partagé entre les sondes
  * concurrentes. Une requête SQL ayant dépassé le délai reste suivie jusqu'à sa
  * résolution : les appels suivants ne créent pas une nouvelle requête en plus.
  */
