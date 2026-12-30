@@ -5,6 +5,13 @@ export type ProbeOptions = {
 };
 
 /**
+ * Neon peut suspendre son compute après une période d'inactivité. Son réveil
+ * peut dépasser deux secondes : une sonde trop courte signalerait alors une
+ * fausse indisponibilité pendant que PostgreSQL démarre.
+ */
+export const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+
+/**
  * Builds a bounded, single-flight health probe.
  *
  * A timed-out database query is not cancelled by Promise.race. Keep its promise
@@ -15,7 +22,7 @@ export function createSingleFlightProbe(
   query: () => Promise<unknown>,
   options: ProbeOptions = {},
 ): () => Promise<boolean> {
-  const timeoutMs = options.timeoutMs ?? 2000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   let inFlight: { promise: Promise<boolean>; timedOut: boolean } | undefined;
 
   return async () => {
