@@ -89,6 +89,18 @@ router.patch('/:membershipId', requirePermission('users:manage'), asyncHandler(a
   if (membership.role === 'OWNER' && input.role && input.role !== 'OWNER') {
     throw AppError.forbidden('Le propriétaire ne peut pas être rétrogradé');
   }
+  // Un seul propriétaire : le rôle OWNER n'est attribué qu'à la création du
+  // compte. Sans ce garde-fou, un ADMIN (qui possède `users:manage`) pouvait
+  // s'auto-promouvoir OWNER ou promouvoir un complice, contournant la règle
+  // appliquée par `POST /users` (« Un seul propriétaire est autorisé »).
+  if (input.role === 'OWNER' && membership.role !== 'OWNER') {
+    throw AppError.forbidden('Le rôle propriétaire ne peut pas être attribué : un seul propriétaire est autorisé');
+  }
+  // Le propriétaire ne peut pas être verrouillé hors de son organisation : la
+  // désactivation d'une adhésion OWNER est refusée (même règle que la rétrogradation).
+  if (membership.role === 'OWNER' && input.isActive === false) {
+    throw AppError.forbidden('Le propriétaire ne peut pas être désactivé');
+  }
 
   const updated = await prisma.membership.update({
     where: { id: membership.id },
