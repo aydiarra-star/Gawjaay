@@ -577,9 +577,20 @@ exécute `npm run test:e2e` sur les projets `desktop` et `mobile`.
 
 ## 6. État Git et PR
 
-- Branche de travail : `arena/fbeab0d8-gawjaay` (aucune autre branche touchée).
-- `main` : **intacte**, aucun commit, aucun merge, aucun push.
-- PR #92 : ouverte, base `main`, non fusionnée, aucun déploiement déclenché.
+- Branche de travail : `arena/fbeab0d8-gawjaay` (aucune autre branche touchée,
+  aucun force-push, aucun reset destructif).
+- `main` : **aucun commit, aucun merge, aucun push de ma part**. Elle a en
+  revanche reçu, pendant la session, la PR **#91** (`4b71297`, « éviter les
+  sondes PostgreSQL concurrentes après timeout »), fusionnée hors de mon
+  intervention (point de départ de cette branche : `7a1b2c0`). Cette évolution ne
+  recouvre aucun fichier de la présente PR (`apps/api/src/lib/db-status.ts`,
+  `apps/api/src/lib/single-flight-probe.ts`, son test) : `git merge-tree` ne
+  signale aucun conflit et GitHub indique `mergeable_state = clean` sur la
+  nouvelle base `4b71297`.
+- PR #92 : ouverte, base `main` (`4b71297`), 15 commits, **non fusionnée**.
+- Déploiements : les déploiements présents sur le dépôt visent `main` et datent
+  d'avant/indépendamment de cette branche (le dernier, `4b71297`, suit la fusion
+  de #91). **Aucun déploiement n'a été déclenché par cette branche ou par moi.**
 - Commits de cette phase (du plus ancien au plus récent) :
   - `216ad6f` — `fix(core): fiabiliser Offres Flash, stock, recherche et prix caisse/marketplace`
   - `654dcc9` — `feat(web): alléger l'accueil marketplace et l'en-tête mobile`
