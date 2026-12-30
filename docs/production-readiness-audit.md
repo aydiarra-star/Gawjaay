@@ -18,7 +18,7 @@ Cet audit est une vérification documentaire et technique non destructive. Aucun
 | Frontend | GitHub Pages : `https://aydiarra-star.github.io/Gawjaay/`. Le workflow de smoke test vérifie le bundle publié et sa configuration API. |
 | API | Service Render `gawjaay-api`, Oregon, plan Free, branche `main`, non suspendu. URL : `https://gawjaay-api.onrender.com`. |
 | Dernier déploiement Render | Déploiement `dep-dc6gsa0473hc73boqlqg`, commit `7020cdb`, statut `live`, terminé le 30/11/2026 à 05:49 UTC. Aucun déploiement plus récent n'apparaît dans les dix derniers déploiements consultés. |
-| Logs Render | Des appels `GET /api/v1/health/live` répondent 200 le 29/12/2026. Cette route ne contacte volontairement pas PostgreSQL ; ces logs ne prouvent donc pas que l'API métier et la base fonctionnent ensemble. |
+| Logs Render | Des appels `GET /api/v1/health/live` répondent 200 le 29/12/2026, mais quatre erreurs Prisma `Error in PostgreSQL connection: Error { kind: Closed }` sont également enregistrées le 29/12/2026 à 07:46 UTC. La liveness ne contacte pas PostgreSQL ; l'état actuel de la connexion métier doit être vérifié. |
 | Base active | Projet Neon `winter-frog-10213499`, branche primaire `main`, PostgreSQL 16, état `ready`. |
 | Ancienne base Render | Le Blueprint contient encore une définition de base Render Free historique avec expiration documentée au 29/12/2026. Ne pas la considérer comme base active ni comme sauvegarde vérifiée. |
 | Migrations Prisma | 7 migrations réussies constatées dans `_prisma_migrations`. |
@@ -89,6 +89,7 @@ Trois PR fonctionnelles préexistantes restent ouvertes (auxquelles s'ajoute la 
 
 ## Blocages de lancement
 
+- [ ] Vérifier immédiatement `/api/v1/health` sur l'API publique et résoudre les quatre erreurs Prisma `Closed` observées dans les logs du 29/12.
 - [ ] Déployer et vérifier une version récente de l'API Render depuis un commit validé de `main`.
 - [ ] Exécuter un nouveau smoke test public couvrant GitHub Pages, API, connexion PostgreSQL et état des migrations.
 - [ ] Vérifier les valeurs effectives des paramètres Render sans exposer les secrets.
@@ -124,6 +125,6 @@ Trois PR fonctionnelles préexistantes restent ouvertes (auxquelles s'ajoute la 
 
 - Les métadonnées GitHub, les PR, les fichiers de configuration, les statuts CI, les métadonnées Render, les logs Render, les métadonnées Neon et des requêtes SQL en lecture seule ont été consultés.
 - Les valeurs des secrets Render n'ont pas été lues.
-- La liveness Render du 29/12 ne prouve pas l'état de PostgreSQL.
+- La liveness Render du 29/12 ne prouve pas l'état de PostgreSQL ; quatre erreurs de connexion Prisma `Closed` ont été observées à 07:46 UTC le même jour. Leur cause et la reconnexion effective restent à établir.
 - Le test HTTP direct de l'API et de GitHub Pages n'a pas pu être établi par l'outil web dans cette session.
 - Aucun déploiement, changement de configuration Render/Neon, paiement ou écriture en base de production n'a été effectué.
