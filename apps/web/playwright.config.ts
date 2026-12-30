@@ -10,7 +10,10 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
   retries: 0,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  // `github` produit des annotations lisibles dans l'interface Actions : sans
+  // elles, un échec ne laisse que « exit code 1 » quand les journaux complets ne
+  // sont pas accessibles.
+  reporter: [['list'], ['github'], ['html', { open: 'never' }]],
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',
