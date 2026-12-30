@@ -30,7 +30,8 @@ describe('createSingleFlightProbe', () => {
     expect(onTimeout).toHaveBeenCalledTimes(1);
 
     finish();
-    await Promise.resolve();
+    // Allow the tracked promise's finally handler to release the in-flight slot.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     await expect(probe()).resolves.toBe(true);
     expect(query).toHaveBeenCalledTimes(2);
   });
