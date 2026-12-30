@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createSingleFlightProbe } from './single-flight-probe.js';
 import { prisma } from './prisma.js';
 
 /**
@@ -42,23 +43,36 @@ export function dbSchemaState(): 'ok' | 'degraded' | 'unknown' {
   return 'unknown';
 }
 
+function logProbeFailure(error: unknown): void {
+  const candidate = error && typeof error === 'object' ? error as { name?: unknown; code?: unknown } : {};
+  const code = typeof candidate.code === 'string' && /^[A-Z0-9_]{1,24}$/.test(candidate.code)
+    ? candidate.code
+    : undefined;
+  // Ne jamais journaliser le message brut : il peut contenir des détails de connexion.
+  console.warn(JSON.stringify({
+    event: 'database_health_probe_failed',
+    errorName: typeof candidate.name === 'string' ? candidate.name : 'UnknownError',
+    ...(code ? { code } : {}),
+  }));
+}
+
+const databaseConnectionProbe = createSingleFlightProbe(
+  () => prisma.$queryRaw`SELECT 1`,
+  {
+    timeoutMs: 2000,
+    onError: logProbeFailure,
+    onTimeout: () => console.warn(JSON.stringify({
+      event: 'database_health_probe_timeout',
+      timeoutMs: 2000,
+    })),
+  },
+);
+
 /**
- * Test réel de la base (borné dans le temps) : une réponse lente ne doit pas
- * transformer la sonde de disponibilité en échec de déploiement.
+ * Test réel de la base, borné à deux secondes et partagé entre les sondes
+ * concurrentes. Une requête SQL ayant dépassé le délai reste suivie jusqu'à sa
+ * résolution : les appels suivants ne créent pas une nouvelle requête en plus.
  */
-export async function dbConnected(timeoutMs = 2000): Promise<boolean> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    await Promise.race([
-      prisma.$queryRaw`SELECT 1`,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('délai dépassé')), timeoutMs);
-      }),
-    ]);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+export function dbConnected(): Promise<boolean> {
+  return databaseConnectionProbe();
 }
