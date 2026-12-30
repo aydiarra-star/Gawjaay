@@ -81,11 +81,11 @@ Le workflow CI du commit de référence vérifie typecheck, tests API, build, bu
 
 Cette réussite est associée au commit du 30/11/2026 ; elle ne remplace pas un nouveau contrôle public effectué le 30/12/2026.
 
-Trois PR restent ouvertes :
+Trois PR fonctionnelles préexistantes restent ouvertes (auxquelles s'ajoute la présente PR d'audit #89) :
 
 - **PR #84** — infrastructure OVHcloud et sauvegarde indépendante chiffrée. CI réussie, mais l'environnement externe réel n'est pas confirmé comme provisionné.
 - **PR #85** — feuille de route des applications iOS/Android ; documentation uniquement.
-- **PR #86** — intégration PayTech. Elle ne doit pas être fusionnée telle quelle sans arbitrage : `main` contient déjà une intégration Stripe, avec routes et variables différentes. Éviter deux systèmes de paiement concurrents et réconcilier les tests, les webhooks et la configuration.
+- **PR #86** — intégration PayTech. Elle ne doit pas être fusionnée telle quelle sans arbitrage : `main` contient déjà une intégration Stripe, avec routes et variables différentes. PR #84 et PR #86 modifient en outre plusieurs des mêmes fichiers PayTech ; elles se chevauchent. Éviter deux systèmes de paiement concurrents et réconcilier les tests, les webhooks et la configuration avant de retenir une seule implémentation.
 
 ## Blocages de lancement
 
