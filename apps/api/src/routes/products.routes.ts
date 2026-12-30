@@ -12,6 +12,7 @@ import { createSale } from '../services/sales.service.js';
 import { assertPlanAllowsProduct, generateSku } from '../services/products.service.js';
 import { recordPriceChange } from '../services/prices.service.js';
 import { imageColumnsFromInput, publicImage } from '../lib/media.js';
+import { assertOrganizationReference, assertProductReferences } from '../lib/organization-refs.js';
 
 const router = Router();
 router.use(authenticate);
@@ -141,6 +142,9 @@ router.post('/', requirePermission('products:create'), asyncHandler(async (req, 
   if (!req.auth) throw AppError.unauthorized();
   await assertPlanAllowsProduct(req.auth.organizationId);
   const input = productSchema.parse(req.body);
+  // Isolation : la catégorie et le fournisseur référencés doivent appartenir à
+  // l'organisation active (voir lib/organization-refs.ts).
+  await assertProductReferences(req.auth.organizationId, input);
 
   const product = await prisma.product.create({
     data: {
@@ -222,6 +226,14 @@ router.patch('/:id', requirePermission('products:update'), asyncHandler(async (r
   if (!existing) throw AppError.notFound('Produit introuvable');
 
   const { imageData, ...rest } = input;
+
+  // Isolation : toute référence fournie doit appartenir à l'organisation active.
+  if (rest.categoryId !== undefined || rest.supplierId !== undefined) {
+    await assertProductReferences(req.auth.organizationId, {
+      categoryId: rest.categoryId,
+      supplierId: rest.supplierId,
+    });
+  }
 
   // Cohérence de la promotion : le prix promo doit rester inférieur au prix normal.
   const finalPrice = rest.price ?? existing.price;
@@ -360,6 +372,7 @@ router.post('/merchant', requirePermission('products:create'), asyncHandler(asyn
   const storeId = input.storeId ?? req.auth.storeIds[0];
   if (!storeId) throw AppError.badRequest('Aucune boutique disponible');
   assertStoreAccess(req, storeId);
+  await assertProductReferences(req.auth.organizationId, input);
 
   const result = await prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
@@ -473,6 +486,7 @@ router.post('/:id/stock', requirePermission('stock:adjust'), asyncHandler(async 
   const storeId = input.storeId ?? req.auth.storeIds[0];
   if (!storeId) throw AppError.badRequest('Aucune boutique disponible');
   assertStoreAccess(req, storeId);
+  await assertOrganizationReference('supplier', input.supplierId, req.auth.organizationId);
 
   const result = await prisma.$transaction(async (tx) => {
     const quantity = await applyStockChange(tx, {

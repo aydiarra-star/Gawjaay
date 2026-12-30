@@ -8,6 +8,7 @@ import { audit } from '../lib/audit.js';
 import { authenticate } from '../middleware/auth.js';
 import { requireOrganization, requirePermission } from '../middleware/tenant.js';
 import { receivePurchase, purchaseOutstanding, collectPurchasePayment } from '../services/purchases.service.js';
+import { assertOrganizationReference } from '../lib/organization-refs.js';
 
 const router = Router();
 router.use(authenticate);
@@ -39,6 +40,9 @@ router.post('/', requirePermission('purchases:create'), asyncHandler(async (req,
 
   const store = await prisma.store.findFirst({ where: { id: input.storeId, organizationId: req.auth.organizationId } });
   if (!store) throw AppError.notFound('Boutique introuvable');
+
+  // Isolation : un achat ne peut référencer que les fournisseurs de l'organisation.
+  await assertOrganizationReference('supplier', input.supplierId, req.auth.organizationId);
 
   const variants = await prisma.productVariant.findMany({
     where: { id: { in: input.items.map((i) => i.variantId) }, product: { organizationId: req.auth.organizationId } },
