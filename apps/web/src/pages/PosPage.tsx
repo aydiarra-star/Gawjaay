@@ -26,6 +26,10 @@ interface StockItem {
   threshold: number;
   low: boolean;
   out: boolean;
+  /** Prix réellement facturé par le serveur (Offre Flash incluse). */
+  price: number;
+  normalPrice: number;
+  flashPrice: number | null;
 }
 
 interface Product {
@@ -144,6 +148,17 @@ export function PosPage() {
     return map;
   }, [stock.data]);
 
+  // Prix effectif par variante, calculé PAR LE SERVEUR (Offre Flash incluse).
+  // La caisse ne doit jamais facturer un montant différent du total recalculé
+  // côté serveur : sinon le règlement dépasse le total et la vente est refusée.
+  const priceByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of stock.data?.items ?? []) map.set(item.variantId, item.price);
+    return map;
+  }, [stock.data]);
+
+  const priceFor = (variantId: string, fallback: number): number => priceByVariant.get(variantId) ?? fallback;
+
   const lines = Object.values(cart);
   const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
   const paid = payMethod === 'CREDIT' ? Number(paidAmount || 0) : subtotal;
@@ -166,7 +181,7 @@ export function PosPage() {
           productId: product.id,
           variantId: variant.id,
           name: `${product.name} — ${variant.name}`,
-          price: product.price,
+          price: priceFor(variant.id, product.price),
           quantity: c[variant.id]?.quantity ?? 1,
           packaging: product.packaging,
           hasImage: product.hasImage,
@@ -195,7 +210,7 @@ export function PosPage() {
         productId: product.id,
         variantId,
         name: `${product.name} — ${variantName}`,
-        price: product.price,
+        price: priceFor(variantId, product.price),
         quantity: current + 1,
         packaging: product.packaging,
         hasImage: product.hasImage,
@@ -292,7 +307,14 @@ export function PosPage() {
                 <div className="merchant-body">
                   <div className="merchant-name">{p.name}</div>
                   <div className="merchant-pack">{packagingLine(p.packaging, p.format)}</div>
-                  <div className="merchant-price">{formatXOF(p.price)}</div>
+                  <div className="merchant-price">
+                    {formatXOF(priceFor(p.variants[0]?.id ?? '', p.price))}
+                    {priceFor(p.variants[0]?.id ?? '', p.price) < p.price && (
+                      <span className="badge badge-success" style={{ marginLeft: 8 }}>
+                        Offre Flash
+                      </span>
+                    )}
+                  </div>
                   {p.variants.map((v) => {
                     const available = quantityByVariant.get(v.id) ?? 0;
                     return (
