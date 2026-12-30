@@ -72,8 +72,14 @@ describe('concurrence — caisse POS contre commande marketplace', () => {
       request(app).post(`/api/v1/orders/${order.body.orderId}/transition`).set(auth(org)).send({ to: 'CONFIRMED' }),
     ]);
 
-    const statuses = [pos.status, confirm.status].sort();
-    expect(statuses).toEqual([201, 409]);
+    // Une seule des deux opérations peut consommer le dernier article. Selon
+    // l'ordre d'arrivée, c'est la caisse (201) ou la confirmation de commande
+    // (200) qui gagne ; l'autre est refusée en 409. Les deux issues sont
+    // correctes : on n'impose pas de gagnant, on vérifie l'invariante
+    // « exactement une réussite, exactement un conflit ».
+    const results = [pos, confirm];
+    expect(results.filter((r) => r.status < 300)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(1);
 
     const inventory = await prisma.inventory.findFirst({ where: { variantId, storeId: org.storeId } });
     expect(inventory?.quantity).toBe(0); // jamais -1
