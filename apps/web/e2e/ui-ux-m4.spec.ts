@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { openFilters } from './utils/filters';
 
 /**
  * Correctifs UI/UX M4 :
@@ -179,6 +180,7 @@ test.describe('M4 — barre de catégories', () => {
     const page = await ctx.newPage();
 
     await page.goto('/marketplace');
+    await openFilters(page);
     const bar = page.getByRole('tablist', { name: 'Catégories' });
     await expect(bar).toBeVisible();
 
