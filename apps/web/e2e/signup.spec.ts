@@ -110,4 +110,29 @@ test.describe('inscription — commerçants de boutiques de quartier', () => {
     await expect(page.getByText('Un compte existe déjà avec cet email').first()).toBeVisible();
     await expect(page).toHaveURL(/\/register$/);
   });
+  test('renouvelle la session depuis le cookie HttpOnly après expiration du jeton d’accès', async ({ page }) => {
+    const email = unique('refresh-browser');
+    const uniqueId = Date.now();
+
+    await page.goto('/register');
+    await page.getByLabel('Nom complet').fill('Test Renouvellement');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Mot de passe (8 caractères minimum)').fill('Password123!');
+    await page.getByLabel("Nom de l'entreprise").fill(`Entreprise Refresh ${uniqueId}`);
+    await page.getByLabel('Nom de la boutique').fill('Boutique Refresh');
+    await page.getByRole('button', { name: 'Créer mon compte' }).click();
+    await expect(page).toHaveURL(/\\/app$/);
+
+    // Simule un access token expiré sans toucher au cookie HttpOnly de refresh.
+    await page.evaluate(() => localStorage.setItem('gawjaay.accessToken', 'expired-access-token'));
+    await page.reload();
+
+    // Le premier appel protégé reçoit 401, la rotation du cookie renouvelle la session.
+    await expect(page.getByText("Chiffre d'affaires").first()).toBeVisible();
+    await expect(page).toHaveURL(/\\/app$/);
+    const accessToken = await page.evaluate(() => localStorage.getItem('gawjaay.accessToken'));
+    expect(accessToken).toBeTruthy();
+    expect(accessToken).not.toBe('expired-access-token');
+  });
+
 });
