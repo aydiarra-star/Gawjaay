@@ -132,8 +132,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     let res: Response;
     try {
       res = await fetch(`${API_BASE}${path}`, init);
-      const isAuthRoute = path.startsWith('/auth/');
-      if (res.status === 401 && !options.publicRoute && !isAuthRoute) {
+      const isPublicAuthRoute = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password'].includes(path);
+      if (res.status === 401 && !options.publicRoute && !isPublicAuthRoute) {
         const nextAccessToken = await refreshAccessToken();
         if (nextAccessToken) {
           headers.Authorization = `Bearer ${nextAccessToken}`;
