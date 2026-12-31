@@ -1,4 +1,4 @@
-import { getAccessToken, getOrganizationId } from './session';
+import { clearSession, getAccessToken, getOrganizationId, setAccessToken } from './session';
 
 /**
  * URL de base de l'API — résolue à l'EXÉCUTION, dans cet ordre :
@@ -53,6 +53,51 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+interface RefreshResponse {
+  accessToken?: string;
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+/**
+ * Renouvelle une session à partir du cookie HttpOnly gj_refresh.
+ * Les appels simultanés partagent la même rotation pour éviter de consommer
+ * plusieurs fois le même refresh token.
+ */
+async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const response = await fetch(`${API_BASE}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: '{}',
+        });
+        if (!response.ok) {
+          clearSession();
+          window.dispatchEvent(new Event('gawjaay:session-expired'));
+          return null;
+        }
+        const data = (await response.json()) as RefreshResponse;
+        if (!data.accessToken) {
+          clearSession();
+          window.dispatchEvent(new Event('gawjaay:session-expired'));
+          return null;
+        }
+        setAccessToken(data.accessToken);
+        return data.accessToken;
+      } catch {
+        // Une panne réseau ne doit pas créer une boucle de renouvellement.
+        return null;
+      }
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (!API_BASE) {
     throw new ApiError(0, 'CONFIG_ERROR', API_CONFIG_ERROR);
@@ -74,14 +119,27 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
 
   try {
+    const init: RequestInit = {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
+      // Nécessaire pour recevoir et renvoyer le cookie HttpOnly de renouvellement
+      // entre le frontend Render et l'API Render (origines distinctes, même site).
+      credentials: 'include',
+    };
+
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}${path}`, {
-        method: options.method ?? 'GET',
-        headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        signal: controller.signal,
-      });
+      res = await fetch(`${API_BASE}${path}`, init);
+      const isAuthRoute = path.startsWith('/auth/');
+      if (res.status === 401 && !options.publicRoute && !isAuthRoute) {
+        const nextAccessToken = await refreshAccessToken();
+        if (nextAccessToken) {
+          headers.Authorization = `Bearer ${nextAccessToken}`;
+          res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+        }
+      }
     } catch {
       if (controller.signal.aborted && !externalSignal?.aborted) {
         throw new ApiError(0, 'REQUEST_TIMEOUT', 'Le serveur met trop de temps à répondre. Réessayez dans quelques instants.');
