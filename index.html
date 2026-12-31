@@ -21,22 +21,8 @@
     <link rel="icon" type="image/svg+xml" href="/Gawjaay/favicon.svg" />
     <!-- Configuration d'exécution : permet de pointer l'API sans reconstruire (voir config.js). -->
     <script src="/Gawjaay/config.js"></script>
-    <script>
-      // Restaure la route transmise par 404.html (GitHub Pages, SPA).
-      (function (l) {
-        if (l.search[1] === '/') {
-          var decoded = l.search
-            .slice(1)
-            .split('&')
-            .map(function (s) {
-              return s.replace(/~and~/g, '&');
-            })
-            .join('?');
-          window.history.replaceState(null, null, l.pathname.slice(0, -1) + decoded + l.hash);
-        }
-      })(window.location);
-    </script>
-    <script type="module" crossorigin src="/Gawjaay/assets/index-CGrMQqI-.js"></script>
+    <script src="/Gawjaay/gh-pages-redirect.js"></script>
+    <script type="module" crossorigin src="/Gawjaay/assets/index-B-oPQ-mv.js"></script>
     <link rel="stylesheet" crossorigin href="/Gawjaay/assets/index-DI9ESrP_.css">
   </head>
   <body>
