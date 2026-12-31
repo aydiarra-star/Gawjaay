@@ -19,7 +19,10 @@ const schema = z.object({
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   APP_PUBLIC_URL: z.string().url().optional(),
-  // Envoi transactionnel des liens de récupération via l'API HTTPS Resend.
+  // Fournisseur d'email interchangeable ; Resend est l'adaptateur initial (API HTTPS).
+  EMAIL_PROVIDER: z.string().min(1).default('resend'),
+  EMAIL_API_KEY: z.string().optional(),
+  // Compatibilité temporaire avec l'ancien nom de variable Resend.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
 });

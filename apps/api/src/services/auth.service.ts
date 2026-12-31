@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword } from '../lib/password.js';
 import { randomId, sha256, signAccessToken, signRefreshToken } from '../lib/tokens.js';
 import { env } from '../config/env.js';
 import { audit } from '../lib/audit.js';
+import { sendTransactionalEmail, isEmailConfigured } from './email.service.js';
 
 export interface RegisterInput {
   email: string;
@@ -221,12 +222,11 @@ export async function changePassword(userId: string, current: string, next: stri
 }
 
 /**
- * Envoie un lien à usage unique via Resend. Le jeton brut ne quitte jamais le
- * serveur autrement que dans l'email (en test/dev uniquement, il est retourné
- * pour tester le parcours sans fournisseur externe).
+ * Prépare et transmet le lien de récupération via le fournisseur configuré.
+ * Le service d'email est indépendant du parcours d'authentification.
  */
 async function sendPasswordResetEmail(to: string, fullName: string, token: string): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM || !env.APP_PUBLIC_URL) {
+  if (!env.APP_PUBLIC_URL || !env.EMAIL_FROM || !isEmailConfigured()) {
     throw AppError.unavailable('La récupération du mot de passe par email n’est pas encore configurée.');
   }
 
@@ -237,26 +237,14 @@ async function sendPasswordResetEmail(to: string, fullName: string, token: strin
   };
   const safeName = fullName.replace(/[&<>"']/g, (char) => htmlEscapes[char] ?? char);
 
-  let response: Response;
   try {
-    response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [to],
-        subject: 'Réinitialisation de votre mot de passe GawJaay',
-        html: `<p>Bonjour ${safeName},</p><p>Vous avez demandé à réinitialiser votre mot de passe GawJaay.</p><p><a href="${resetUrl.toString()}">Choisir un nouveau mot de passe</a></p><p>Ce lien expire dans une heure et ne peut être utilisé qu’une seule fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.</p>`,
-        text: `Bonjour ${fullName},\n\nPour choisir un nouveau mot de passe GawJaay, ouvrez ce lien : ${resetUrl.toString()}\n\nCe lien expire dans une heure et ne peut être utilisé qu’une seule fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.`,
-      }),
+    await sendTransactionalEmail({
+      to,
+      subject: 'Réinitialisation de votre mot de passe GawJaay',
+      html: `<p>Bonjour ${safeName},</p><p>Vous avez demandé à réinitialiser votre mot de passe GawJaay.</p><p><a href="${resetUrl.toString()}">Choisir un nouveau mot de passe</a></p><p>Ce lien expire dans une heure et ne peut être utilisé qu’une seule fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.</p>`,
+      text: `Bonjour ${fullName},\n\nPour choisir un nouveau mot de passe GawJaay, ouvrez ce lien : ${resetUrl.toString()}\n\nCe lien expire dans une heure et ne peut être utilisé qu’une seule fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.`,
     });
   } catch {
-    throw AppError.unavailable('Impossible d’envoyer le message de récupération. Réessayez plus tard.');
-  }
-  if (!response.ok) {
     throw AppError.unavailable('Impossible d’envoyer le message de récupération. Réessayez plus tard.');
   }
 }
@@ -267,7 +255,7 @@ async function sendPasswordResetEmail(to: string, fullName: string, token: strin
  * En test/développement, le jeton reste disponible pour valider le flux local.
  */
 export async function requestPasswordReset(email: string): Promise<{ token?: string }> {
-  const emailReady = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM && env.APP_PUBLIC_URL);
+  const emailReady = Boolean(isEmailConfigured() && env.EMAIL_FROM && env.APP_PUBLIC_URL);
   if (env.NODE_ENV === 'production' && !emailReady) {
     throw AppError.unavailable('La récupération du mot de passe par email n’est pas encore configurée.');
   }
