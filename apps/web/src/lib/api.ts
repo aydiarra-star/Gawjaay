@@ -23,7 +23,8 @@ export const API_BASE: string = (() => {
   if (buildTime) return buildTime;
 
   if (import.meta.env.DEV) return DEV_FALLBACK;
-  return '';
+  // Production same-origin (frontend servi par l'API Express).
+  return '/api/v1';
 })();
 
 export const API_CONFIG_ERROR =
@@ -124,8 +125,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
-      // Nécessaire pour recevoir et renvoyer le cookie HttpOnly de renouvellement
-      // entre le frontend Render et l'API Render (origines distinctes, même site).
+      // Frontend et API partagent la même origine : le cookie HttpOnly est first-party.
       credentials: 'include',
     };
 
