@@ -71,8 +71,8 @@ jobs:
           DATABASE_PROVIDER: sqlite
           DATABASE_URL: file:./dev.db
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
 
       - name: Build frontend for local E2E
         run: npm run build:e2e -w @gawjaay/web
