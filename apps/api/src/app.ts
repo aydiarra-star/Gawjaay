@@ -1,4 +1,6 @@
 import express from 'express';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -126,6 +128,19 @@ export function createApp() {
   app.use('/api/v1/sellers', sellerRoutes);
   app.use('/api/v1/listings', listingRoutes);
   app.use('/api/v1/flash-offers', flashOfferRoutes);
+
+  // Frontend React servi par le même hôte que l'API : le cookie HttpOnly
+  // gj_refresh reste first-party et fonctionne avec SameSite=Lax sur Safari.
+  // En tests/unit local sans bundle frontend, cette couche reste inactive.
+  const webDistPath = path.resolve(process.cwd(), '../web/dist');
+  if (existsSync(path.join(webDistPath, 'index.html'))) {
+    app.use(express.static(webDistPath, { index: false, fallthrough: true }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) return next();
+      if (!req.accepts('html')) return next();
+      return res.sendFile(path.join(webDistPath, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

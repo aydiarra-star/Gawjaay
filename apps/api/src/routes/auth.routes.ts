@@ -134,7 +134,7 @@ router.post('/refresh', asyncHandler(async (req, res) => {
 router.post('/logout', asyncHandler(async (req, res) => {
   const token = (req.body?.refreshToken as string | undefined) ?? (req.cookies?.gj_refresh as string | undefined);
   if (token) await auth.logout(token);
-  res.clearCookie('gj_refresh');
+  res.clearCookie('gj_refresh', { path: '/api/v1/auth' });
   res.json({ ok: true });
 }));
 

@@ -6,8 +6,6 @@ node_modules
 .github
 *.db
 *.db-journal
-apps/web/src
-apps/web/public
 apps/web/e2e
 apps/web/playwright.config.*
 test-results

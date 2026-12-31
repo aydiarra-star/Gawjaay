@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# Déploiement persistant de l'API GawJaay (backend).
-# Le frontend reste sur GitHub Pages ; cette image héberge l'API + sa base
-# (PostgreSQL managé en production, SQLite sur volume persistant sinon).
+# Déploiement GawJaay : frontend et API servis sous une même origine.
+# GitHub Pages reste disponible séparément comme solution de secours.
 #
 # Points d'attention (incident Render du 2026-10-06, cf. AGENTS.md) :
 #  - Le client Prisma est généré au BUILD pour le provider de production
@@ -27,6 +26,7 @@ COPY apps/web/package.json apps/web/
 RUN npm ci
 COPY packages/shared packages/shared
 COPY apps/api apps/api
+COPY apps/web apps/web
 
 # Provider cible de l'image : postgresql (production Render/PostgreSQL managé).
 # Surchargable : `docker build --build-arg DATABASE_PROVIDER=sqlite`.
@@ -39,7 +39,7 @@ ENV DATABASE_PROVIDER=${DATABASE_PROVIDER}
 RUN node apps/api/scripts/set-db-provider.mjs \
  && node_modules/.bin/prisma generate --schema apps/api/prisma/schema.prisma \
  && node apps/api/scripts/verify-prisma-client.mjs \
- && npm run build:shared && npm run build:api
+ && npm run build:shared && VITE_API_URL=/api/v1 VITE_BASE_PATH=/ npm run build:web && npm run build:api
 
 # ---------- Étape 2 : exécution ----------
 FROM node:22-bookworm-slim AS runtime
@@ -58,6 +58,7 @@ RUN npm ci --omit=dev
 COPY --from=build /app/node_modules/.prisma/client node_modules/.prisma/client
 COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
+COPY --from=build /app/apps/web/dist apps/web/dist
 COPY apps/api/prisma apps/api/prisma
 COPY apps/api/scripts apps/api/scripts
 COPY apps/api/docker-entrypoint.sh apps/api/docker-entrypoint.sh

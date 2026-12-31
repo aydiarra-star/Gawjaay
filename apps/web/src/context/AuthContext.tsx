@@ -65,6 +65,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const onSessionExpired = () => {
+      if (!active) return;
+      setUser(null);
+      setOrganizations([]);
+      setOrgId(null);
+      setLoading(false);
+    };
+    window.addEventListener('gawjaay:session-expired', onSessionExpired);
     (async () => {
       if (!isAuthenticated()) {
         setLoading(false);
@@ -81,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       active = false;
+      window.removeEventListener('gawjaay:session-expired', onSessionExpired);
     };
   }, [refreshOrganizations]);
 
@@ -158,6 +167,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    // Révoque aussi le refresh token HttpOnly côté serveur et efface le cookie.
+    // La déconnexion locale reste immédiate même si le réseau est indisponible.
+    void api.post('/auth/logout', {}, { publicRoute: true }).catch(() => undefined);
     clearSession();
     setUser(null);
     setOrganizations([]);

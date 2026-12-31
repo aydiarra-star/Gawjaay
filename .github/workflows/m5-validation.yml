@@ -54,8 +54,8 @@ jobs:
       - name: Production build and bundle verification
         run: npm run build
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
 
       - name: E2E desktop/mobile
         run: npm run test:e2e
