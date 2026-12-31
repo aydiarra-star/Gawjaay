@@ -167,6 +167,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    // Révoque aussi le refresh token HttpOnly côté serveur et efface le cookie.
+    // La déconnexion locale reste immédiate même si le réseau est indisponible.
+    void api.post('/auth/logout', {}, { publicRoute: true }).catch(() => undefined);
     clearSession();
     setUser(null);
     setOrganizations([]);
