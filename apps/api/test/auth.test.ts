@@ -383,7 +383,7 @@ describe('auth', () => {
     const logout = await agent.post('/api/v1/auth/logout').send({});
     expect(logout.status).toBe(200);
     expect(logout.headers['set-cookie']?.some((cookie: string) =>
-      cookie.includes('gj_refresh=;') && cookie.includes('Path=/api/v1/auth') && /Max-Age=0/i.test(cookie),
+      cookie.includes('gj_refresh=;') && cookie.includes('Path=/api/v1/auth') && /Expires=Thu, 01 Jan 1970/i.test(cookie),
     )).toBe(true);
 
     const refreshAfterLogout = await agent.post('/api/v1/auth/refresh').send({});
