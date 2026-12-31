@@ -366,4 +366,28 @@ describe('auth', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.message).toBe('Un compte existe déjà avec cet email');
   });
+  it('déconnecte la session serveur et efface le cookie HttpOnly sur son chemin exact', async () => {
+    const agent = request.agent(app);
+    const registered = await agent.post('/api/v1/auth/register').send({
+      email: 'logout-cookie@example.test',
+      password: 'Password123!',
+      fullName: 'Owner Test',
+      organizationName: 'Org A',
+      storeName: 'Store A',
+    });
+    expect(registered.status).toBe(201);
+    expect(registered.headers['set-cookie']?.some((cookie: string) =>
+      cookie.includes('gj_refresh=') && cookie.includes('Path=/api/v1/auth'),
+    )).toBe(true);
+
+    const logout = await agent.post('/api/v1/auth/logout').send({});
+    expect(logout.status).toBe(200);
+    expect(logout.headers['set-cookie']?.some((cookie: string) =>
+      cookie.includes('gj_refresh=;') && cookie.includes('Path=/api/v1/auth') && /Max-Age=0/i.test(cookie),
+    )).toBe(true);
+
+    const refreshAfterLogout = await agent.post('/api/v1/auth/refresh').send({});
+    expect(refreshAfterLogout.status).toBe(401);
+  });
+
 });
