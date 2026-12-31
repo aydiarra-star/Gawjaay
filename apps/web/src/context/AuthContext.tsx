@@ -65,6 +65,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const onSessionExpired = () => {
+      if (!active) return;
+      setUser(null);
+      setOrganizations([]);
+      setOrgId(null);
+      setLoading(false);
+    };
+    window.addEventListener('gawjaay:session-expired', onSessionExpired);
     (async () => {
       if (!isAuthenticated()) {
         setLoading(false);
@@ -81,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       active = false;
+      window.removeEventListener('gawjaay:session-expired', onSessionExpired);
     };
   }, [refreshOrganizations]);
 
