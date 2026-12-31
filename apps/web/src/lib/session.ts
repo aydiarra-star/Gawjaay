@@ -20,6 +20,11 @@ export function getAccessToken(): string | null {
   return localStorage.getItem(ACCESS_KEY);
 }
 
+/** Met à jour uniquement le jeton d'accès après rotation du cookie HttpOnly. */
+export function setAccessToken(accessToken: string): void {
+  localStorage.setItem(ACCESS_KEY, accessToken);
+}
+
 export function getOrganizationId(): string | null {
   return localStorage.getItem(ORG_KEY);
 }
