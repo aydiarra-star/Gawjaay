@@ -120,6 +120,9 @@ const EMPTY_FILTERS: Filters = {
 
 export function MarketplacePage() {
   const [tab, setTab] = useState<'products' | 'listings'>('products');
+  // Panneau de filtres secondaires : replié par défaut sur mobile (il est long),
+  // toujours visible sur desktop (voir MarketplacePage.css).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
@@ -145,6 +148,12 @@ export function MarketplacePage() {
       scrollToId(location.hash.slice(1));
     }
   }, [location.hash]);
+
+  /** Ouvre le panneau de filtres puis y amène l'utilisateur (mobile). */
+  function openFilters(id = 'filtres') {
+    setFiltersOpen(true);
+    scrollToId(id);
+  }
 
   function scrollToId(id: string) {
     const el = document.getElementById(id);
@@ -365,30 +374,6 @@ export function MarketplacePage() {
             </span>
           </section>
 
-          {/* Cartes Boutiques / Entreprises (maquette) */}
-          <div className="mkt-duo">
-            <button type="button" className="mkt-duo-card" onClick={showAllSellers}>
-              <span className="mkt-duo-icon">
-                <IconStore size={26} />
-              </span>
-              <span className="mkt-duo-text">
-                <strong>Boutiques locales</strong>
-                <small>Découvrez vos commerçants près de chez vous</small>
-              </span>
-              <IconChevronRight size={18} className="mkt-duo-chevron" />
-            </button>
-            <button type="button" className="mkt-duo-card" onClick={showBusinesses}>
-              <span className="mkt-duo-icon">
-                <IconBuilding size={26} />
-              </span>
-              <span className="mkt-duo-text">
-                <strong>Entreprises</strong>
-                <small>Présentez vos produits et services</small>
-              </span>
-              <IconChevronRight size={18} className="mkt-duo-chevron" />
-            </button>
-          </div>
-
           {/* Catégories réelles (maquette) — masquées si aucune catégorie n'existe */}
           {categories.length > 0 && (
             <section className="mkt-section" aria-label="Catégories">
@@ -397,7 +382,7 @@ export function MarketplacePage() {
                   <span className="mkt-bar" aria-hidden="true" />
                   Nos catégories
                 </h2>
-                <button type="button" className="mkt-see-all" onClick={() => scrollToId('filtres')}>
+                <button type="button" className="mkt-see-all" onClick={() => openFilters('filtres')}>
                   Voir tout <IconChevronRight size={15} />
                 </button>
               </div>
@@ -422,30 +407,6 @@ export function MarketplacePage() {
                     </button>
                   );
                 })}
-              </div>
-            </section>
-          )}
-
-          {/* Bannière offres flash — uniquement si de vraies offres flash existent */}
-          {flashCount > 0 && (
-            <section className="mkt-promo">
-              <div className="mkt-promo-text">
-                <span className="mkt-promo-pill">
-                  <IconStar size={13} /> Offres Flash
-                </span>
-                <h2 className="mkt-promo-title">
-                  <span className="mkt-promo-green">GawJaay</span> <span className="mkt-promo-orange">Flash</span>
-                </h2>
-                <p className="mkt-promo-sub">Des produits en promotion chez les boutiques GawJaay, au plus près de chez vous.</p>
-                <button type="button" className="mkt-promo-cta" onClick={() => scrollToId('produits')}>
-                  Voir les offres <IconArrowRight size={16} />
-                </button>
-              </div>
-              <div className="mkt-promo-art" aria-hidden="true">
-                <span className="mkt-promo-badge">
-                  {flashCount} offre{flashCount > 1 ? 's' : ''}
-                </span>
-                <IconBasket size={110} className="mkt-promo-basket" />
               </div>
             </section>
           )}
@@ -492,8 +453,19 @@ export function MarketplacePage() {
               <div className="card">
                 <EmptyState
                   title="Aucun produit disponible"
-                  hint="Aucun produit ne correspond à cette recherche. Essayez d'élargir les filtres ou revenez plus tard."
+                  hint={
+                    hasFilters
+                      ? 'Aucun produit réel ne correspond à votre recherche. Élargissez la zone, changez de catégorie ou réinitialisez les filtres.'
+                      : "Aucune boutique n'a encore publié de produit visible. Cette liste se remplira dès qu'un commerçant publiera un produit en stock."
+                  }
                   icon={<IconMarket size={22} />}
+                  action={
+                    hasFilters ? (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
+                        Réinitialiser les filtres
+                      </button>
+                    ) : undefined
+                  }
                 />
               </div>
             )}
@@ -502,8 +474,19 @@ export function MarketplacePage() {
               <div className="card">
                 <EmptyState
                   title="Aucune annonce disponible"
-                  hint="Aucune annonce active ne correspond à cette recherche pour le moment."
+                  hint={
+                    hasFilters
+                      ? 'Aucune annonce active ne correspond à votre recherche. Réinitialisez les filtres pour voir toutes les annonces.'
+                      : "Aucune annonce active pour le moment. Les annonces publiées par les commerçants apparaîtront ici."
+                  }
                   icon={<IconTag size={22} />}
+                  action={
+                    hasFilters ? (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
+                        Réinitialiser les filtres
+                      </button>
+                    ) : undefined
+                  }
                 />
               </div>
             )}
@@ -704,15 +687,75 @@ export function MarketplacePage() {
             )}
           </section>
 
-          {/* Filtres (inchangés) */}
+          {/* Cartes Boutiques / Entreprises — après les produits : l'accueil montre
+              d'abord ce qui est réellement disponible. */}
+          <div className="mkt-duo">
+            <button type="button" className="mkt-duo-card" onClick={showAllSellers}>
+              <span className="mkt-duo-icon">
+                <IconStore size={26} />
+              </span>
+              <span className="mkt-duo-text">
+                <strong>Boutiques locales</strong>
+                <small>Découvrez vos commerçants près de chez vous</small>
+              </span>
+              <IconChevronRight size={18} className="mkt-duo-chevron" />
+            </button>
+            <button type="button" className="mkt-duo-card" onClick={showBusinesses}>
+              <span className="mkt-duo-icon">
+                <IconBuilding size={26} />
+              </span>
+              <span className="mkt-duo-text">
+                <strong>Entreprises</strong>
+                <small>Présentez vos produits et services</small>
+              </span>
+              <IconChevronRight size={18} className="mkt-duo-chevron" />
+            </button>
+          </div>
+
+
+          {/* Bannière offres flash — uniquement si de vraies offres flash existent */}
+          {flashCount > 0 && (
+            <section className="mkt-promo">
+              <div className="mkt-promo-text">
+                <span className="mkt-promo-pill">
+                  <IconStar size={13} /> Offres Flash
+                </span>
+                <h2 className="mkt-promo-title">
+                  <span className="mkt-promo-green">GawJaay</span> <span className="mkt-promo-orange">Flash</span>
+                </h2>
+                <p className="mkt-promo-sub">Des produits en promotion chez les boutiques GawJaay, au plus près de chez vous.</p>
+                <button type="button" className="mkt-promo-cta" onClick={() => scrollToId('produits')}>
+                  Voir les offres <IconArrowRight size={16} />
+                </button>
+              </div>
+              <div className="mkt-promo-art" aria-hidden="true">
+                <span className="mkt-promo-badge">
+                  {flashCount} offre{flashCount > 1 ? 's' : ''}
+                </span>
+                <IconBasket size={110} className="mkt-promo-basket" />
+              </div>
+            </section>
+          )}
+
+          {/* Filtres secondaires : repliés sur mobile, toujours ouverts sur desktop */}
           <section className="mkt-section" id="filtres">
             <div className="mkt-section-head">
               <h2 className="mkt-section-title">
                 <span className="mkt-bar" aria-hidden="true" />
                 Affiner la recherche
               </h2>
+              <button
+                type="button"
+                className="mkt-filters-toggle"
+                aria-expanded={filtersOpen}
+                aria-controls="mkt-filters-panel"
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                {filtersOpen ? 'Masquer' : 'Filtres'}
+                <IconChevronDown size={16} className={filtersOpen ? 'mkt-filters-chevron open' : 'mkt-filters-chevron'} />
+              </button>
             </div>
-            <div className="card" style={{ padding: '18px 20px' }}>
+            <div id="mkt-filters-panel" className={`card mkt-filters${filtersOpen ? ' open' : ''}`} style={{ padding: '18px 20px' }}>
               <SearchField
                 value={draft.search}
                 onChange={(search) => setDraft({ ...draft, search })}

@@ -26,6 +26,10 @@ interface StockItem {
   threshold: number;
   low: boolean;
   out: boolean;
+  /** Prix réellement facturé par le serveur (Offre Flash incluse). */
+  price: number;
+  normalPrice: number;
+  flashPrice: number | null;
 }
 
 interface Product {
@@ -144,8 +148,40 @@ export function PosPage() {
     return map;
   }, [stock.data]);
 
+  // Prix effectif par variante, calculé PAR LE SERVEUR (Offre Flash incluse).
+  // La caisse ne doit jamais facturer un montant différent du total recalculé
+  // côté serveur : sinon le règlement dépasse le total et la vente est refusée.
+  const priceByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of stock.data?.items ?? []) map.set(item.variantId, item.price);
+    return map;
+  }, [stock.data]);
+
+  const priceFor = (variantId: string, fallback: number): number => priceByVariant.get(variantId) ?? fallback;
+
+  // Les prix du panier suivent les prix serveur (rechargement du stock après une
+  // vente, une offre Flash terminée ou une erreur 409). Aucun écart silencieux
+  // entre ce qui est affiché et ce qui sera encaissé.
+  useEffect(() => {
+    if (!stock.data) return;
+    setCart((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const line of Object.values(current)) {
+        const serverPrice = priceByVariant.get(line.variantId);
+        if (serverPrice != null && serverPrice !== line.price) {
+          next[line.variantId] = { ...line, price: serverPrice };
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [priceByVariant, stock.data]);
+
   const lines = Object.values(cart);
-  const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+  // Toujours le prix SERVEUR : le panier ne doit jamais facturer un montant que
+  // le serveur ne reconnaît pas (Offre Flash terminée, prix modifié entre-temps).
+  const subtotal = lines.reduce((s, l) => s + priceFor(l.variantId, l.price) * l.quantity, 0);
   const paid = payMethod === 'CREDIT' ? Number(paidAmount || 0) : subtotal;
   const remaining = Math.max(0, subtotal - paid);
 
@@ -166,7 +202,7 @@ export function PosPage() {
           productId: product.id,
           variantId: variant.id,
           name: `${product.name} — ${variant.name}`,
-          price: product.price,
+          price: priceFor(variant.id, product.price),
           quantity: c[variant.id]?.quantity ?? 1,
           packaging: product.packaging,
           hasImage: product.hasImage,
@@ -195,7 +231,7 @@ export function PosPage() {
         productId: product.id,
         variantId,
         name: `${product.name} — ${variantName}`,
-        price: product.price,
+        price: priceFor(variantId, product.price),
         quantity: current + 1,
         packaging: product.packaging,
         hasImage: product.hasImage,
@@ -258,6 +294,9 @@ export function PosPage() {
       stock.reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Vente impossible');
+      // Le serveur est l'autorité : si le prix ou le stock a changé, on recharge
+      // pour réafficher immédiatement les valeurs réelles (aucun prix deviné).
+      stock.reload();
     } finally {
       setBusy(false);
     }
@@ -292,7 +331,14 @@ export function PosPage() {
                 <div className="merchant-body">
                   <div className="merchant-name">{p.name}</div>
                   <div className="merchant-pack">{packagingLine(p.packaging, p.format)}</div>
-                  <div className="merchant-price">{formatXOF(p.price)}</div>
+                  <div className="merchant-price">
+                    {formatXOF(priceFor(p.variants[0]?.id ?? '', p.price))}
+                    {priceFor(p.variants[0]?.id ?? '', p.price) < p.price && (
+                      <span className="badge badge-success" style={{ marginLeft: 8 }}>
+                        Offre Flash
+                      </span>
+                    )}
+                  </div>
                   {p.variants.map((v) => {
                     const available = quantityByVariant.get(v.id) ?? 0;
                     return (

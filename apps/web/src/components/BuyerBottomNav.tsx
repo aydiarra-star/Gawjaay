@@ -15,7 +15,10 @@ export function BuyerBottomNav() {
   const { count } = useCart();
   const location = useLocation();
 
-  const publishTo = !user ? '/register' : organizations.length > 0 ? '/app/products' : '/seller';
+  // « Publier » mène à la création de compte, puis à la fiche produit du marchand.
+  // Un acheteur connecté sans boutique reste sur la marketplace (aucune redirection
+  // en boucle vers /app qui le renverrait ici).
+  const publishTo = !user ? '/register' : organizations.length > 0 ? '/app/products' : '/marketplace';
   const accountTo = user ? '/orders' : '/login';
   const onMarketplace = location.pathname === '/marketplace';
   const onCart = location.pathname === '/cart';

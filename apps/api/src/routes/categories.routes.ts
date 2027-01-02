@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { authenticate } from '../middleware/auth.js';
 import { requireOrganization, requirePermission } from '../middleware/tenant.js';
+import { assertOrganizationReference } from '../lib/organization-refs.js';
 
 const router = Router();
 router.use(authenticate);
@@ -32,6 +33,9 @@ router.get('/', requirePermission('categories:read'), asyncHandler(async (req, r
 router.post('/', requirePermission('categories:create'), asyncHandler(async (req, res) => {
   if (!req.auth) throw AppError.unauthorized();
   const input = schema.parse(req.body);
+  // Isolation : une catégorie ne peut être rattachée qu'à une catégorie parente
+  // de la même organisation.
+  await assertOrganizationReference('category', input.parentId, req.auth.organizationId);
   const slug = slugify(input.name);
   const category = await prisma.category.create({
     data: {
@@ -50,6 +54,10 @@ router.patch('/:id', requirePermission('categories:update'), asyncHandler(async 
   const input = schema.partial().parse(req.body);
   const existing = await prisma.category.findFirst({ where: { id: req.params.id, organizationId: req.auth.organizationId } });
   if (!existing) throw AppError.notFound('Catégorie introuvable');
+  if (input.parentId !== undefined) {
+    if (input.parentId === existing.id) throw AppError.badRequest('Une catégorie ne peut pas être sa propre catégorie parente');
+    await assertOrganizationReference('category', input.parentId, req.auth.organizationId);
+  }
   const category = await prisma.category.update({ where: { id: existing.id }, data: input });
   res.json({ category });
 }));

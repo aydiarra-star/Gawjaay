@@ -33,8 +33,12 @@ router.get('/:id', requirePermission('suppliers:read'), asyncHandler(async (req,
   const supplier = await prisma.supplier.findFirst({
     where: { id: req.params.id, organizationId: req.auth.organizationId },
     include: {
-      products: { select: { id: true, name: true } },
+      // `organizationId` est répété ici volontairement : même si une référence
+      // inter-tenant venait à exister (données historiques), la fiche fournisseur
+      // ne doit JAMAIS exposer les produits ou achats d'une autre organisation.
+      products: { where: { organizationId: req.auth.organizationId }, select: { id: true, name: true } },
       purchases: {
+        where: { organizationId: req.auth.organizationId },
         include: {
           payments: true,
           items: { include: { variant: { include: { product: { select: { name: true } } } } } },

@@ -204,6 +204,9 @@ export function RegisterPage() {
                 <label htmlFor="phone">Téléphone (optionnel)</label>
                 <input
                   id="phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   value={form.phone}
                   aria-invalid={invalid('phone')}
                   aria-describedby={fieldErrors.phone ? 'phone-error' : undefined}

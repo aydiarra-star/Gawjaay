@@ -40,6 +40,23 @@ export function normalizeSearchTerm(value: unknown): string {
   return normalizeForSearch(value).slice(0, 80);
 }
 
+/**
+ * Variantes de casse d'un terme normalisé, pour retrouver les lignes dont
+ * `searchName` n'a pas encore été calculé (produits antérieurs au backfill).
+ *
+ * `contains` est insensible à la casse sur SQLite mais **sensible** sur
+ * PostgreSQL : sans ces variantes, un produit historique nommé « Mangue Kent »
+ * reste invisible à la recherche « mangue » en production. La vraie correction
+ * est le backfill de `searchName` (migration) ; ceci n'est qu'un filet.
+ */
+export function searchNameVariants(normalizedTerm: string): string[] {
+  const term = normalizedTerm.trim();
+  if (!term) return [];
+  const variants = new Set<string>([term, term.toLowerCase(), term.toUpperCase()]);
+  if (term.length > 1) variants.add(term[0].toUpperCase() + term.slice(1));
+  return [...variants];
+}
+
 /** Chaîne de recherche d'un produit : nom + description + marque/format publics. */
 export function buildProductSearchText(parts: Array<string | null | undefined>): string {
   return normalizeForSearch(parts.filter((p): p is string => typeof p === 'string' && p.length > 0).join(' '));

@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { authenticate } from '../middleware/auth.js';
 import { requireOrganization, requirePermission } from '../middleware/tenant.js';
+import { isSafeProofUrl, PROOF_URL_ERROR_MESSAGE, PROOF_URL_MAX_LENGTH } from '../lib/safe-url.js';
 
 const router = Router();
 router.use(authenticate);
@@ -46,7 +47,12 @@ router.patch('/:id', requirePermission('deliveries:update'), asyncHandler(async 
     address: z.string().max(200).optional(),
     phone: z.string().max(30).optional(),
     region: z.string().max(60).optional(),
-    proofUrl: z.string().url().optional(),
+    // Preuve de livraison : HTTPS vers un domaine public uniquement (voir lib/safe-url.ts).
+    proofUrl: z
+      .string()
+      .max(PROOF_URL_MAX_LENGTH)
+      .refine((value) => isSafeProofUrl(value), { message: PROOF_URL_ERROR_MESSAGE })
+      .optional(),
   }).parse(req.body);
 
   const delivery = await prisma.delivery.findFirst({

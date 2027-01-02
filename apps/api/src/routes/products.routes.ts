@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { PACKAGING_TYPES, buildProductSearchText, resolveUnitPrice } from '@gawjaay/shared';
+import { PACKAGING_TYPES, buildProductSearchText, normalizeSearchTerm, resolveUnitPrice } from '@gawjaay/shared';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
@@ -12,6 +12,7 @@ import { createSale } from '../services/sales.service.js';
 import { assertPlanAllowsProduct, generateSku } from '../services/products.service.js';
 import { recordPriceChange } from '../services/prices.service.js';
 import { imageColumnsFromInput, publicImage } from '../lib/media.js';
+import { assertOrganizationReference, assertProductReferences } from '../lib/organization-refs.js';
 
 const router = Router();
 router.use(authenticate);
@@ -73,19 +74,68 @@ function withPublication<T extends { marketplaceVisible: boolean }>(product: T, 
   };
 }
 
+/**
+ * Identifiants des produits HISTORIQUES (searchName NULL) correspondant au terme.
+ *
+ * `searchName` n'est alimenté qu'à l'écriture : les produits créés avant la M5.3
+ * sont NULL, et la migration `20261230_backfill_product_search_name` les normalise.
+ * Pour la fenêtre restante (ligne non encore backfillée), la comparaison se fait
+ * ici en mémoire avec la MÊME normalisation que la recherche, car `contains` est
+ * sensible à la casse sur PostgreSQL. Le balayage est borné : après backfill, ce
+ * chemin ne renvoie rien et ne coûte qu'une requête indexée sur searchName IS NULL.
+ */
+const LEGACY_SEARCH_SCAN_LIMIT = 1000;
+
+async function legacyProductIdsMatching(
+  organizationId: string,
+  categoryId: string | undefined,
+  term: string,
+): Promise<string[]> {
+  if (!term) return [];
+  const rows = await prisma.product.findMany({
+    where: { organizationId, isActive: true, searchName: null, ...(categoryId ? { categoryId } : {}) },
+    select: { id: true, name: true, description: true, format: true },
+    take: LEGACY_SEARCH_SCAN_LIMIT,
+  });
+  return rows
+    .filter((row) => buildProductSearchText([row.name, row.description, row.format]).includes(term))
+    .map((row) => row.id);
+}
+
 /** Liste paginée des produits de l'organisation active. */
 router.get('/', requirePermission('products:read'), asyncHandler(async (req, res) => {
   if (!req.auth) throw AppError.unauthorized();
   const page = Math.max(1, Number(req.query.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
-  const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+  const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  // Terme normalisé (minuscules, sans accents) : la recherche se comporte de
+  // façon identique en SQLite (dev/test) et en PostgreSQL (production), où
+  // `contains` est SENSIBLE à la casse. `Product.searchName` est écrit avec la
+  // même fonction de normalisation (voir packages/shared/src/discovery.ts).
+  const search = normalizeSearchTerm(rawSearch);
   const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
+
+  // Produits historiques (searchName NULL) : résolus en mémoire, sinon un nom
+  // comme « Mangue Kent » resterait introuvable en tapant « mangue kent » sur
+  // PostgreSQL (comparaison sensible à la casse).
+  const legacyIds = await legacyProductIdsMatching(req.auth.organizationId, categoryId, search);
 
   const where = {
     organizationId: req.auth.organizationId,
     isActive: true,
     ...(categoryId ? { categoryId } : {}),
-    ...(search ? { OR: [{ name: { contains: search } }, { sku: { contains: search } }] } : {}),
+    ...(search
+      ? {
+          OR: [
+            { searchName: { contains: search } },
+            ...(legacyIds.length > 0 ? [{ id: { in: legacyIds } }] : []),
+            // SKU : générés en majuscules, on teste les deux formes pour rester
+            // insensible à la casse quel que soit le moteur.
+            { sku: { contains: rawSearch } },
+            { sku: { contains: rawSearch.toUpperCase() } },
+          ],
+        }
+      : {}),
   };
 
   const [items, total] = await Promise.all([
@@ -141,6 +191,9 @@ router.post('/', requirePermission('products:create'), asyncHandler(async (req, 
   if (!req.auth) throw AppError.unauthorized();
   await assertPlanAllowsProduct(req.auth.organizationId);
   const input = productSchema.parse(req.body);
+  // Isolation : la catégorie et le fournisseur référencés doivent appartenir à
+  // l'organisation active (voir lib/organization-refs.ts).
+  await assertProductReferences(req.auth.organizationId, input);
 
   const product = await prisma.product.create({
     data: {
@@ -222,6 +275,14 @@ router.patch('/:id', requirePermission('products:update'), asyncHandler(async (r
   if (!existing) throw AppError.notFound('Produit introuvable');
 
   const { imageData, ...rest } = input;
+
+  // Isolation : toute référence fournie doit appartenir à l'organisation active.
+  if (rest.categoryId !== undefined || rest.supplierId !== undefined) {
+    await assertProductReferences(req.auth.organizationId, {
+      categoryId: rest.categoryId,
+      supplierId: rest.supplierId,
+    });
+  }
 
   // Cohérence de la promotion : le prix promo doit rester inférieur au prix normal.
   const finalPrice = rest.price ?? existing.price;
@@ -360,6 +421,7 @@ router.post('/merchant', requirePermission('products:create'), asyncHandler(asyn
   const storeId = input.storeId ?? req.auth.storeIds[0];
   if (!storeId) throw AppError.badRequest('Aucune boutique disponible');
   assertStoreAccess(req, storeId);
+  await assertProductReferences(req.auth.organizationId, input);
 
   const result = await prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
@@ -473,6 +535,7 @@ router.post('/:id/stock', requirePermission('stock:adjust'), asyncHandler(async 
   const storeId = input.storeId ?? req.auth.storeIds[0];
   if (!storeId) throw AppError.badRequest('Aucune boutique disponible');
   assertStoreAccess(req, storeId);
+  await assertOrganizationReference('supplier', input.supplierId, req.auth.organizationId);
 
   const result = await prisma.$transaction(async (tx) => {
     const quantity = await applyStockChange(tx, {

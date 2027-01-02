@@ -70,7 +70,7 @@ function PersonalAccountSection({ user, onSaved }: { user: { id: string; email: 
       <div className="field"><label>Email</label><input value={user.email} disabled /></div>
       <div className="form-row">
         <div className="field"><label htmlFor="profile-name">Nom complet</label><input id="profile-name" value={form.fullName} onChange={e => { setForm({ ...form, fullName: e.target.value }); setOk(false); }} /></div>
-        <div className="field"><label htmlFor="profile-phone">Téléphone</label><input id="profile-phone" value={form.phone} onChange={e => { setForm({ ...form, phone: e.target.value }); setOk(false); }} placeholder="+221…" /></div>
+        <div className="field"><label htmlFor="profile-phone">Téléphone</label><input id="profile-phone" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={e => { setForm({ ...form, phone: e.target.value }); setOk(false); }} placeholder="+221…" /></div>
       </div>
       <button className="btn" onClick={() => void save()} disabled={busy || form.fullName.trim().length < 2}>{busy ? 'Enregistrement…' : 'Enregistrer mes informations'}</button>
     </Card>

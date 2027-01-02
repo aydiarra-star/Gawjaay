@@ -13,6 +13,9 @@ export default defineConfig({
       JWT_REFRESH_EXPIRES: '7d',
       FRONTEND_URL: 'http://localhost:5173',
       PAYMENTS_MODE: 'disabled',
+      // Secret de test uniquement : les webhooks Stripe des tests sont signés en
+      // local, aucun appel réseau ni paiement réel n'est effectué.
+      STRIPE_WEBHOOK_SECRET: 'whsec_test_gawjaay_0123456789abcdef',
     },
     // Base SQLite partagée : exécution séquentielle pour éviter les écritures concurrentes.
     fileParallelism: false,

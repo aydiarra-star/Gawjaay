@@ -96,12 +96,13 @@
   border-radius: 22px;
   background: linear-gradient(115deg, var(--mkt-green-deep) 0%, var(--mkt-green) 58%, #37c978 100%);
   color: #fff;
-  padding: 26px 22px;
+  /* Bannière plus basse : elle annonce, elle ne prend plus l'écran du téléphone. */
+  padding: 18px 20px;
   display: flex;
-  gap: 16px;
+  gap: 14px;
   align-items: center;
   box-shadow: var(--e3);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .mkt-hero-text {
   position: relative;
@@ -124,7 +125,7 @@
   font-size: 0.95rem;
 }
 .mkt-hero-cta {
-  margin-top: 16px;
+  margin-top: 12px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -203,7 +204,16 @@
 }
 @media (max-width: 560px) {
   .mkt-hero {
-    padding: 20px 16px;
+    padding: 14px 14px;
+  }
+  .mkt-hero-sub {
+    margin-top: 4px;
+    font-size: 0.88rem;
+  }
+  .mkt-hero-cta {
+    margin-top: 10px;
+    padding-top: 8px;
+    padding-bottom: 8px;
   }
   .mkt-hero-art {
     width: 104px;
@@ -385,14 +395,29 @@
   box-shadow: 0 4px 10px rgb(0 112 58 / 0.25);
 }
 .mkt-cat-name {
-  font-weight: 720;
-  font-size: 0.98rem;
-  padding: 0 10px;
+  font-weight: 780;
+  font-size: 1.02rem;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  padding: 0 12px;
 }
 .mkt-cat-sub {
-  color: var(--muted);
-  font-size: 0.8rem;
-  padding: 0 10px;
+  color: var(--mkt-green-deep);
+  font-size: 0.78rem;
+  font-weight: 620;
+  padding: 1px 12px 0;
+}
+/* Les catégories sont le premier filtre réellement utile : on les rend
+   franchement lisibles (bordure, ombre douce, icône plus grande). */
+.mkt-cat-card {
+  box-shadow: 0 1px 2px rgb(var(--shadow-ink) / 0.06);
+}
+.mkt-cat-media {
+  height: 84px;
+}
+.mkt-cat-icon {
+  width: 46px;
+  height: 46px;
 }
 
 /* ---------- Bannière offres flash (réelles uniquement) ---------- */
@@ -449,7 +474,9 @@
   gap: 8px;
   border: none;
   border-radius: 999px;
-  background: var(--mkt-orange);
+  /* Vert de marque sur fond ambre : lisible et cohérent avec le reste de l'app
+     (l'orange de marque reste réservé aux CTA principaux). */
+  background: var(--mkt-green-deep);
   color: #fff;
   font: inherit;
   font-weight: 700;
@@ -459,7 +486,7 @@
   box-shadow: 0 6px 16px rgb(0 0 0 / 0.16);
 }
 .mkt-promo-cta:hover {
-  background: var(--mkt-orange-dark);
+  background: var(--mkt-green-dark);
 }
 .mkt-promo-art {
   position: relative;
@@ -509,4 +536,43 @@
 .mkt-home .product-promo-flash {
   background: var(--mkt-green);
   border-color: var(--mkt-green-deep);
+}
+
+/* ---------- Filtres secondaires : panneau repliable (mobile) ---------- */
+.mkt-filters-toggle {
+  display: none;
+}
+@media (max-width: 860px) {
+  .mkt-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .mkt-filters-toggle:focus-visible {
+    outline: 2px solid var(--mkt-green);
+    outline-offset: 2px;
+  }
+  .mkt-filters-chevron {
+    transition: transform 160ms ease;
+  }
+  .mkt-filters-chevron.open {
+    transform: rotate(180deg);
+  }
+  /* Replié par défaut : les filtres secondaires ne poussent plus les produits
+     hors de l'écran du téléphone. */
+  .mkt-filters {
+    display: none;
+  }
+  .mkt-filters.open {
+    display: block;
+  }
 }

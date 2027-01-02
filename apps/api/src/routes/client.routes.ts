@@ -50,7 +50,17 @@ router.post('/orders', asyncHandler(async (req, res) => {
     deliveryAddress: z.string().max(200).optional(),
     deliveryRegion: z.string().max(60).optional(),
     note: z.string().max(300).optional(),
-    deliveryFee: z.number().int().nonnegative().default(0),
+    // Les frais de livraison ne peuvent pas être fixés par l'acheteur : aucun
+    // tarif boutique n'existe encore, donc seule la valeur 0 est acceptée (elle
+    // reste optionnelle pour les clients existants). Voir orders.service.ts.
+    deliveryFee: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(0)
+      .refine((value) => value === 0, {
+        message: "Les frais de livraison sont fixés par la boutique, pas par l'acheteur.",
+      }),
     // Clé d'idempotence générée par le navigateur : un rejeu ne double pas la commande.
     clientRequestId: z.string().min(6).max(80).optional(),
     items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() })).min(1),
@@ -60,7 +70,9 @@ router.post('/orders', asyncHandler(async (req, res) => {
     const result = await prisma.$transaction((tx) =>
       createOrder(tx, { ...input, customerUserId: req.user!.id }),
     );
-    res.status(201).json(result);
+    // Rejeu idempotent (même `clientRequestId`) : 200 avec la commande existante,
+    // comme le chemin de course ci-dessous — 201 uniquement pour une création.
+    res.status(result.replayed ? 200 : 201).json(result);
   } catch (err) {
     // Course d'idempotence : deux requêtes identiques simultanées. La seconde
     // heurte la contrainte unique (storeId, clientRequestId) ; on renvoie la

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { MOVEMENT_TYPES } from '@gawjaay/shared';
+import { MOVEMENT_TYPES, resolveUnitPrice } from '@gawjaay/shared';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
@@ -24,9 +24,37 @@ router.get('/', requirePermission('stock:read'), asyncHandler(async (req, res) =
     include: { variant: { include: { product: true } }, store: { select: { id: true, name: true } } },
     orderBy: { updatedAt: 'desc' },
   });
+
+  // Le prix affiché en caisse doit être CELUI QUE LE SERVEUR FACTURERA. Les
+  // Offres Flash sont résolues côté serveur (`createSale` → `effectiveUnitPrice`)
+  // et pouvaient donc différer du prix catalogue affiché par le POS : le
+  // règlement envoyé par la caisse dépassait alors le total recalculé et la
+  // vente était refusée. On expose ici le prix effectif (une seule requête).
+  const now = new Date();
+  const offers = inventories.length === 0
+    ? []
+    : await prisma.flashOffer.findMany({
+        where: {
+          storeId: { in: [...new Set(inventories.map((inv) => inv.storeId))] },
+          variantId: { in: [...new Set(inventories.map((inv) => inv.variantId))] },
+          status: 'ACTIVE',
+          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        },
+        select: { storeId: true, variantId: true, flashPrice: true, quantityLimit: true, quantitySold: true },
+      });
+  const offerByVariant = new Map(offers.map((offer) => [`${offer.storeId}:${offer.variantId}`, offer]));
+
   res.json({
     items: inventories.map((inv) => {
       const threshold = inv.variant.lowStockThreshold || inv.variant.product.alertThreshold;
+      const normalPrice = resolveUnitPrice({
+        variantPrice: inv.variant.price,
+        productPrice: inv.variant.product.price,
+        productPromoPrice: inv.variant.product.promoPrice,
+      }).effectivePrice;
+      const offer = offerByVariant.get(`${inv.storeId}:${inv.variantId}`);
+      const offerActive = offer && (offer.quantityLimit == null || offer.quantitySold < offer.quantityLimit);
+      const effectivePrice = offerActive && offer.flashPrice < normalPrice ? offer.flashPrice : normalPrice;
       return {
         storeId: inv.storeId,
         storeName: inv.store.name,
@@ -42,6 +70,10 @@ router.get('/', requirePermission('stock:read'), asyncHandler(async (req, res) =
         threshold,
         low: threshold > 0 && inv.quantity <= threshold,
         out: inv.quantity <= 0,
+        // Prix réellement facturé par le serveur pour cette boutique.
+        price: effectivePrice,
+        normalPrice,
+        flashPrice: effectivePrice !== normalPrice ? effectivePrice : null,
       };
     }),
   });
@@ -133,6 +165,15 @@ router.post('/transfer', requirePermission('stock:transfer'), asyncHandler(async
   assertStoreAccess(req, input.fromStoreId);
   assertStoreAccess(req, input.toStoreId);
   if (input.fromStoreId === input.toStoreId) throw AppError.badRequest('Boutiques identiques');
+
+  // Isolation : la variante transférée doit appartenir à l'organisation active.
+  // Sans ce contrôle, un transfert pouvait créer une ligne `Inventory` pour la
+  // variante d'une autre organisation dans ses propres boutiques.
+  const variant = await prisma.productVariant.findFirst({
+    where: { id: input.variantId, product: { organizationId: req.auth.organizationId } },
+    select: { id: true },
+  });
+  if (!variant) throw AppError.notFound('Variante introuvable');
 
   await prisma.$transaction(async (tx) => {
     await applyStockChange(tx, { storeId: input.fromStoreId, variantId: input.variantId, quantity: input.quantity, type: 'TRANSFER_OUT', userId: req.auth!.userId });
